@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Water Leak Monitor</title>
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#0f2a2e;--mute:#58716f;--line:#cfdcd8;--ok:#1f7a55;--bad:#d1342c;--water:#1f6f8b;--onbad:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0c1b1e;--card:#122529;--ink:#e6f1ef;--mute:#8fa9a6;--line:#24403f;--ok:#4cc38f;--bad:#ff5a4f;--water:#5bb6d6;--onbad:#1a0605}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:15px;font-weight:600;color:var(--mute);margin:0 0 14px}
+.hero{border-radius:18px;padding:26px 22px;background:var(--ok);color:#fff;transition:background .3s}
+.hero.bad{background:var(--bad);color:var(--onbad)}
+.hero.wait{background:var(--line);color:var(--ink)}
+.hero h2{font-size:clamp(30px,9vw,46px);line-height:1.05;margin:0 0 6px;font-weight:800;letter-spacing:-.02em}
+.hero p{margin:0;opacity:.9}
+.hero.bad{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{filter:brightness(1.15)}}
+@media (prefers-reduced-motion:reduce){.hero.bad{animation:none}}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.box span{display:block;color:var(--mute);font-size:14px}
+.box b{font-size:30px;font-weight:700}
+.box b.bad{color:var(--bad)}
+.box b.ok{color:var(--ok)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--water);border-color:var(--water);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+input{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+.setup{margin:12px 0}
+.setup label{display:block;margin-bottom:6px;color:var(--mute);font-size:14px}
+.setup div{display:flex;gap:10px}
+h3{font-size:15px;margin:22px 0 8px}
+ul{list-style:none;margin:0;padding:0}
+li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+li time{color:var(--mute);white-space:nowrap}
+li.bad{color:var(--bad);font-weight:600}
+.note{color:var(--mute);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Smart water leakage monitoring system</h1>
+
+  <section class="hero wait" id="hero" aria-live="assertive">
+    <h2 id="headline">Connecting…</h2>
+    <p id="sub">Enter your topic below to start.</p>
+  </section>
+
+  <div class="row">
+    <div class="box"><span>Temperature</span><b id="temp">–</b></div>
+    <div class="box"><span>Humidity</span><b id="hum">–</b></div>
+    <div class="box"><span>Water</span><b id="water">–</b></div>
+    <div class="box"><span>Vibration</span><b id="vib">–</b></div>
+  </div>
+
+  <div class="bar">
+    <button class="main" id="enable">Turn on alerts</button>
+    <button id="silence" hidden>Silence alarm</button>
+  </div>
+
+  <div class="setup">
+    <label for="topic">Topic (same as TOPIC in pi_monitor.py)</label>
+    <div><input id="topic" autocomplete="off" spellcheck="false"><button id="save">Save</button></div>
+  </div>
+
+  <h3>Recent events</h3>
+  <ul id="log"><li><span>No events yet</span></li></ul>
+
+  <p class="note" id="age"></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const SERVER = "https://ntfy.sh";
+const OFFLINE_AFTER = 12 * 60;   // seconds without a status update
+let topic = "", source = null, lastTs = 0;
+let soundOn = false, muted = false, audio = null, beepTimer = null, alarming = false;
+
+try { topic = localStorage.getItem("topic") || ""; } catch (e) {}
+$("topic").value = topic;
+
+function setHero(kind, head, sub) {
+  $("hero").className = "hero " + kind;
+  $("headline").textContent = head;
+  $("sub").textContent = sub;
+}
+
+function addLog(text, bad, time) {
+  const ul = $("log");
+  if (ul.firstChild && !ul.firstChild.querySelector("time")) ul.innerHTML = "";
+  const li = document.createElement("li");
+  if (bad) li.className = "bad";
+  const t = document.createElement("span"); t.textContent = text;
+  const tm = document.createElement("time");
+  tm.textContent = new Date(time * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  li.append(t, tm);
+  ul.prepend(li);
+  while (ul.children.length > 30) ul.lastChild.remove();
+}
+
+function beep() {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = "square"; o.frequency.value = 880; g.gain.value = 0.15;
+  o.connect(g); g.connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + 0.3);
+}
+
+function setAlarm(on) {
+  if (on && !alarming) { muted = false; }
+  alarming = on;
+  $("silence").hidden = !on;
+  clearInterval(beepTimer);
+  if (on && soundOn && !muted) { beep(); beepTimer = setInterval(() => { if (!muted) beep(); }, 700); }
+}
+
+function notify(text) {
+  if (soundOn && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification("Water Leak Monitor", { body: text }); } catch (e) {}
+  }
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+}
+
+function onStatus(s, time) {
+  lastTs = s.ts || time;
+  $("temp").textContent = s.temp == null ? "–" : s.temp + " °C";
+  $("hum").textContent = s.hum == null ? "–" : s.hum + " %";
+  $("water").textContent = s.water ? "Wet" : "Dry";
+  $("water").className = s.water ? "bad" : "ok";
+  $("vib").textContent = s.vibration ? "Detected" : "None";
+  $("vib").className = s.vibration ? "bad" : "ok";
+  const bad = s.water || s.vibration;
+  if (s.water) setHero("bad", "Water detected", "Check the area now. The alarm is on.");
+  else if (s.vibration) setHero("bad", "Vibration detected", "Something is shaking near the sensor.");
+  else setHero("", "No leak detected", "Everything is normal.");
+  setAlarm(bad);
+}
+
+function connect() {
+  if (source) source.close();
+  if (!topic) return;
+  const url = `${SERVER}/${encodeURIComponent(topic)}-data,${encodeURIComponent(topic)}-alert/sse?since=30m`;
+  source = new EventSource(url);
+  source.onopen = () => { if (!lastTs) setHero("wait", "Waiting for the Pi…", "Connected. Waiting for the first reading."); };
+  source.onerror = () => { if (!lastTs) setHero("wait", "Can’t connect", "Check your internet connection."); };
+  source.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.event !== "message") return;
+    const fresh = Date.now() / 1000 - m.time < 60;
+    if (m.topic.endsWith("-data")) {
+      try { onStatus(JSON.parse(m.message), m.time); } catch (x) {}
+    } else {
+      addLog(m.message, true, m.time);
+      if (fresh) notify(m.message);
+    }
+  };
+}
+
+$("save").onclick = () => {
+  topic = $("topic").value.trim();
+  try { localStorage.setItem("topic", topic); } catch (e) {}
+  lastTs = 0;
+  setHero("wait", "Connecting…", "Waiting for the first reading.");
+  connect();
+};
+
+$("enable").onclick = async () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  await audio.resume();
+  soundOn = true; muted = false;
+  beep();
+  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  $("enable").textContent = "Alerts are on";
+  $("enable").disabled = true;
+  if (alarming) setAlarm(true);
+};
+
+$("silence").onclick = () => { muted = true; clearInterval(beepTimer); };
+
+setInterval(() => {
+  if (!lastTs) return;
+  const age = Math.floor(Date.now() / 1000 - lastTs);
+  $("age").textContent = "Last reading " + (age < 90 ? "just now" : Math.round(age / 60) + " min ago") + ". Keep this page open to hear the alarm.";
+  if (age > OFFLINE_AFTER) setHero("wait", "Pi is offline", "No reading for over " + Math.round(OFFLINE_AFTER / 60) + " minutes.");
+}, 15000);
+
+connect();
+</script>
+</body>
+</html>
