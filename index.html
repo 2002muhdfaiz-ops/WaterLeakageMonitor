@@ -1,226 +1,223 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0f6e7a">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Water Leak Monitor</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<title>Early Water Detection Sensor</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1f6f8b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
-:root{
-  --paper:#e8edf1; --card:#ffffff; --ink:#14202b; --muted:#566574; --line:#cfd8df;
-  --green:#2c8a57; --green-bg:#dff1e6;
-  --yellow:#a96f00; --yellow-bg:#fbe9b9;
-  --red:#c63232; --red-bg:#f8d4d4;
-  --teal:#0f6e7a;
-}
+:root{--bg:#eef3f1;--card:#fff;--ink:#0f2a2e;--mute:#58716f;--line:#cfdcd8;--ok:#1f7a55;--bad:#d1342c;--water:#1f6f8b;--onbad:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0c1b1e;--card:#122529;--ink:#e6f1ef;--mute:#8fa9a6;--line:#24403f;--ok:#4cc38f;--bad:#ff5a4f;--water:#5bb6d6;--onbad:#1a0605}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);
-  font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.45}
-main{max-width:880px;margin:0 auto;padding:20px 16px 48px}
-header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
-h1{font-size:1.25rem;margin:0;font-weight:700}
-.link{font-size:.9rem;color:var(--muted)}
-.link b{color:var(--ink)}
-.api-bar{display:flex;gap:8px;margin:14px 0 0;flex-wrap:wrap}
-.api-bar input{flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:6px;font:inherit}
-.band{margin:16px 0 20px;padding:28px 24px;border-radius:6px;border-left:14px solid var(--green);
-  background:var(--green-bg);transition:background .3s,border-color .3s}
-.band.yellow{border-color:var(--yellow);background:var(--yellow-bg)}
-.band.red{border-color:var(--red);background:var(--red-bg)}
-.band h2{margin:0 0 6px;font-size:2rem;line-height:1.15}
-.band.green h2{color:var(--green)} .band.yellow h2{color:var(--yellow)} .band.red h2{color:var(--red)}
-.band p{margin:0;color:var(--ink)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px}
-.card h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);font-weight:600}
-.big{font-size:2.3rem;font-weight:700;line-height:1}
-.unit{font-size:1.1rem;font-weight:500;color:var(--muted);margin-left:2px}
-.meter{position:relative;height:10px;background:#e3e9ee;border-radius:5px;margin:14px 0 6px}
-.meter span{display:block;height:100%;border-radius:5px;background:var(--teal);width:0}
-.meter i{position:absolute;top:-5px;width:2px;height:20px;background:var(--ink)}
-.small{font-size:.85rem;color:var(--muted)}
-.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--green)}
-.dot.on{background:var(--red)}
-.tile .big{font-size:1.5rem}
-.controls{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 6px}
-button{font:inherit;font-weight:600;padding:11px 16px;border-radius:6px;border:1px solid var(--ink);
-  background:var(--ink);color:#fff;cursor:pointer}
-button.off{background:#fff;color:var(--ink)}
-h2.sec{font-size:1.05rem;margin:28px 0 10px}
-ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
-li{padding:11px 14px;border-bottom:1px solid var(--line);display:flex;gap:12px}
-li:last-child{border-bottom:0}
-li time{color:var(--muted);font-size:.85rem;white-space:nowrap}
-li.red .m{color:var(--red);font-weight:600} li.yellow .m{color:var(--yellow);font-weight:600}
-.empty{padding:14px;color:var(--muted)}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:15px;font-weight:600;color:var(--mute);margin:0 0 14px}
+.hero{border-radius:18px;padding:26px 22px;background:var(--ok);color:#fff;transition:background .3s}
+.hero.bad{background:var(--bad);color:var(--onbad)}
+.hero.wait{background:var(--line);color:var(--ink)}
+.hero h2{font-size:clamp(30px,9vw,46px);line-height:1.05;margin:0 0 6px;font-weight:800;letter-spacing:-.02em}
+.hero p{margin:0;opacity:.9}
+.hero.bad{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{filter:brightness(1.15)}}
+@media (prefers-reduced-motion:reduce){.hero.bad{animation:none}}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.box span{display:block;color:var(--mute);font-size:14px}
+.box b{font-size:30px;font-weight:700}
+.box b.bad{color:var(--bad)}
+.box b.ok{color:var(--ok)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--water);border-color:var(--water);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+input{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+.setup{margin:12px 0}
+.setup label{display:block;margin-bottom:6px;color:var(--mute);font-size:14px}
+.setup div{display:flex;gap:10px}
+h3{font-size:15px;margin:22px 0 8px}
+ul{list-style:none;margin:0;padding:0}
+li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+li time{color:var(--mute);white-space:nowrap}
+li.bad{color:var(--bad);font-weight:600}
+.note{color:var(--mute);font-size:14px}
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>Early Water Detection Sensor</h1>
-    <div class="link"><span class="dot" id="linkdot"></span><b id="linktext">Connecting</b>
-      <span id="simtag"></span></div>
-  </header>
+  <h1>Smart water leakage monitoring system</h1>
 
-  <div class="api-bar">
-    <input id="apiurl" type="url" placeholder="https://your-pi-tunnel.trycloudflare.com">
-    <button id="saveurl" type="button">Connect</button>
-  </div>
-
-  <section class="band green" id="band" aria-live="polite">
-    <h2 id="bandtitle">Checking the sensors</h2>
-    <p id="bandtext">Enter your Raspberry Pi HTTPS URL above to start.</p>
+  <section class="hero wait" id="hero" aria-live="assertive">
+    <h2 id="headline">Connecting…</h2>
+    <p id="sub">Enter your topic below to start.</p>
   </section>
 
-  <section class="grid">
-    <div class="card">
-      <h3>Humidity near the pipe</h3>
-      <div><span class="big" id="hum">--</span><span class="unit">%</span></div>
-      <div class="meter"><span id="humbar"></span><i id="thr"></i></div>
-      <div class="small" id="thrtext">Alert threshold</div>
-    </div>
-    <div class="card">
-      <h3>Temperature</h3>
-      <div><span class="big" id="temp">--</span><span class="unit">&deg;C</span></div>
-      <div class="small" style="margin-top:14px">From the DHT11</div>
-    </div>
-    <div class="card tile">
-      <h3>Water at the joint</h3>
-      <div class="big"><span class="dot" id="waterdot"></span><span id="water">--</span></div>
-    </div>
-    <div class="card tile">
-      <h3>Pipe vibration</h3>
-      <div class="big"><span class="dot" id="vibdot"></span><span id="vib">--</span></div>
-    </div>
-  </section>
-
-  <div class="controls">
-    <button id="soundbtn" class="off" type="button">Turn on alarm sound</button>
-    <button id="notifbtn" class="off" type="button">Allow notifications</button>
+  <div class="row">
+    <div class="box"><span>Temperature</span><b id="temp">–</b></div>
+    <div class="box"><span>Humidity</span><b id="hum">–</b></div>
+    <div class="box"><span>Water</span><b id="water">–</b></div>
+    <div class="box"><span>Vibration</span><b id="vib">–</b></div>
   </div>
-  <div class="small" id="updated"></div>
 
-  <h2 class="sec">Event log</h2>
-  <ul id="log"><li class="empty">No events yet.</li></ul>
+  <div class="bar">
+    <button class="main" id="enable">Turn on alerts</button>
+    <button id="test" hidden>Test sound</button>
+    <button id="silence" hidden>Silence alarm</button>
+  </div>
+
+  <div class="setup">
+    <label for="topic">Topic (same as TOPIC in pi_monitor.py)</label>
+    <div><input id="topic" autocomplete="off" spellcheck="false"><button id="save">Save</button></div>
+  </div>
+
+  <h3>Recent events</h3>
+  <ul id="log"><li><span>No events yet</span></li></ul>
+
+  <p class="note" id="age"></p>
 </main>
 
 <script>
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js");
-}
-
 const $ = id => document.getElementById(id);
-let soundOn = false, audio = null, beepTimer = null, lastState = null, online = false;
-let apiBase = localStorage.getItem("pi_api_url") || "";
-$("apiurl").value = apiBase;
+const SERVER = "https://ntfy.sh";
+const OFFLINE_AFTER = 12 * 60;
+let topic = "", source = null, lastTs = 0;
+let soundOn = false, muted = false, audio = null, beepTimer = null, alarming = false;
 
-$("saveurl").onclick = () => {
-  apiBase = $("apiurl").value.trim().replace(/\/+$/, "");
-  localStorage.setItem("pi_api_url", apiBase);
-  poll();
-};
+try { topic = localStorage.getItem("topic") || ""; } catch (e) {}
+$("topic").value = topic;
 
-function beep(){
-  if(!audio) return;
+function setHero(kind, head, sub) {
+  $("hero").className = "hero " + kind;
+  $("headline").textContent = head;
+  $("sub").textContent = sub;
+}
+
+function addLog(text, bad, time) {
+  const ul = $("log");
+  if (ul.firstChild && !ul.firstChild.querySelector("time")) ul.innerHTML = "";
+  const li = document.createElement("li");
+  if (bad) li.className = "bad";
+  const t = document.createElement("span"); t.textContent = text;
+  const tm = document.createElement("time");
+  tm.textContent = new Date(time * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  li.append(t, tm);
+  ul.prepend(li);
+  while (ul.children.length > 30) ul.lastChild.remove();
+}
+
+function beep() {
+  if (!audio) return;
+  if (audio.state === "suspended") audio.resume();
   const o = audio.createOscillator(), g = audio.createGain();
-  o.type = "square"; o.frequency.value = 880;
-  g.gain.value = 0.15;
-  o.connect(g); g.connect(audio.destination);
-  o.start(); o.stop(audio.currentTime + 0.25);
-}
-function startAlarm(){ if(!soundOn || beepTimer) return; beep(); beepTimer = setInterval(beep, 600); }
-function stopAlarm(){ clearInterval(beepTimer); beepTimer = null; }
-
-$("soundbtn").onclick = () => {
-  soundOn = !soundOn;
-  if(soundOn){
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume(); beep();
-    $("soundbtn").textContent = "Turn off alarm sound";
-    $("soundbtn").className = "";
-    if(lastState === "red") startAlarm();
-  } else {
-    stopAlarm();
-    $("soundbtn").textContent = "Turn on alarm sound";
-    $("soundbtn").className = "off";
-  }
-};
-
-const canNotify = ("Notification" in window) && window.isSecureContext;
-$("notifbtn").onclick = async () => {
-  const p = await Notification.requestPermission();
-  $("notifbtn").textContent = p === "granted" ? "Notifications allowed" : "Notifications blocked";
-};
-function notify(title, body){
-  if(canNotify && Notification.permission === "granted"){ new Notification(title, {body}); }
-  if(navigator.vibrate){ navigator.vibrate([300,150,300]); }
+  o.type = "square";
+  o.frequency.value = 880;
+  g.gain.value = 0.6;
+  o.connect(g);
+  g.connect(audio.destination);
+  o.start();
+  o.stop(audio.currentTime + 0.35);
 }
 
-const TITLES = {
-  green:["All clear","No water, no vibration, and the humidity is normal."],
-  yellow:["Check the pipe area","The humidity is above the alert threshold."],
-  red:["Leak warning","Water or vibration has been detected at the pipe."]
-};
-
-function render(d){
-  const s = d.state;
-  $("band").className = "band " + s;
-  $("bandtitle").textContent = TITLES[s][0];
-  $("bandtext").textContent = d.reasons.length ? d.reasons.join(". ") + "." : TITLES[s][1];
-  document.title = (s === "red" ? "WARNING - " : s === "yellow" ? "Alert - " : "") + "Early Water Detection Sensor";
-
-  $("hum").textContent = d.humidity == null ? "--" : d.humidity.toFixed(0);
-  $("temp").textContent = d.temperature == null ? "--" : d.temperature.toFixed(1);
-  $("humbar").style.width = (d.humidity == null ? 0 : Math.min(100, d.humidity)) + "%";
-  $("thr").style.left = d.threshold + "%";
-  $("thrtext").textContent = "Alert above " + d.threshold + "%";
-  $("water").textContent = d.water ? "Water detected" : "Dry";
-  $("waterdot").className = "dot" + (d.water ? " on" : "");
-  $("vib").textContent = d.vibration ? "Vibration detected" : "Still";
-  $("vibdot").className = "dot" + (d.vibration ? " on" : "");
-  $("updated").textContent = "Last reading " + d.updated;
-  $("simtag").textContent = d.simulated ? " (simulation mode)" : "";
-
-  const log = $("log");
-  log.innerHTML = "";
-  if(!d.events.length){ log.innerHTML = '<li class="empty">No events yet.</li>'; }
-  d.events.forEach(e => {
-    const li = document.createElement("li");
-    li.className = e.state;
-    li.innerHTML = '<time></time><span class="m"></span>';
-    li.querySelector("time").textContent = e.time;
-    li.querySelector(".m").textContent = e.message;
-    log.appendChild(li);
-  });
-
-  if(s !== lastState){
-    if(s === "red"){ startAlarm(); notify("Leak warning", d.reasons.join(". ")); }
-    else if(s === "yellow"){ stopAlarm(); notify("Humidity alert", d.reasons.join(". ")); }
-    else { stopAlarm(); }
-    lastState = s;
+function setAlarm(on) {
+  if (on && !alarming) { muted = false; }
+  alarming = on;
+  $("silence").hidden = !on;
+  clearInterval(beepTimer);
+  if (on && soundOn && !muted) {
+    beep();
+    beepTimer = setInterval(() => { if (!muted) beep(); }, 700);
   }
 }
 
-function setLink(ok){
-  if(ok === online) return;
-  online = ok;
-  $("linkdot").className = "dot" + (ok ? "" : " on");
-  $("linktext").textContent = ok ? "Live" : "Connection lost";
-  if(!ok){ stopAlarm(); lastState = null; }
+function notify(text) {
+  if (soundOn && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification("Water Leak Monitor", { body: text }); } catch (e) {}
+  }
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
 }
 
-async function poll(){
-  if(!apiBase){ setLink(false); return; }
-  try{
-    const r = await fetch(apiBase + "/api/status", {cache:"no-store"});
-    render(await r.json());
-    setLink(true);
-  }catch(e){ setLink(false); }
+function onStatus(s, time) {
+  lastTs = s.ts || time;
+  $("temp").textContent = s.temp == null ? "–" : s.temp + " °C";
+  $("hum").textContent = s.hum == null ? "–" : s.hum + " %";
+  $("water").textContent = s.water ? "Wet" : "Dry";
+  $("water").className = s.water ? "bad" : "ok";
+  $("vib").textContent = s.vibration ? "Detected" : "None";
+  $("vib").className = s.vibration ? "bad" : "ok";
+  const bad = Boolean(s.water || s.vibration);
+  if (s.water) setHero("bad", "Water detected", "Check the area now. The alarm is on.");
+  else if (s.vibration) setHero("bad", "Vibration detected", "Something is shaking near the sensor.");
+  else setHero("", "No leak detected", "Everything is normal.");
+  setAlarm(bad);
 }
-poll(); setInterval(poll, 1000);
+
+function connect() {
+  if (source) source.close();
+  if (!topic) return;
+  const url = `${SERVER}/${encodeURIComponent(topic)}-data,${encodeURIComponent(topic)}-alert/sse?since=30m`;
+  source = new EventSource(url);
+  source.onopen = () => { if (!lastTs) setHero("wait", "Waiting for the Pi…", "Connected. Waiting for the first reading."); };
+  source.onerror = () => { if (!lastTs) setHero("wait", "Can’t connect", "Check your internet connection."); };
+  source.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.event !== "message") return;
+    const fresh = Date.now() / 1000 - m.time < 60;
+    if (m.topic.endsWith("-data")) {
+      try { onStatus(JSON.parse(m.message), m.time); } catch (x) {}
+    } else {
+      addLog(m.message, true, m.time);
+      if (fresh) {
+        notify(m.message);
+        setAlarm(true);
+      }
+    }
+  };
+}
+
+$("save").onclick = () => {
+  topic = $("topic").value.trim();
+  try { localStorage.setItem("topic", topic); } catch (e) {}
+  lastTs = 0;
+  setHero("wait", "Connecting…", "Waiting for the first reading.");
+  connect();
+};
+
+$("enable").onclick = async () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  await audio.resume();
+  soundOn = true;
+  muted = false;
+  beep();
+  if ("Notification" in window && Notification.permission === "default") {
+    await Notification.requestPermission();
+  }
+  $("enable").textContent = "Alerts are on";
+  $("enable").disabled = true;
+  $("test").hidden = false;
+  if (alarming) setAlarm(true);
+};
+
+$("test").onclick = () => beep();
+
+$("silence").onclick = () => { muted = true; clearInterval(beepTimer); };
+
+setInterval(() => {
+  if (!lastTs) return;
+  const age = Math.floor(Date.now() / 1000 - lastTs);
+  $("age").textContent = "Last reading " + (age < 90 ? "just now" : Math.round(age / 60) + " min ago") + ". Keep this page open to hear the alarm.";
+  if (age > OFFLINE_AFTER) setHero("wait", "Pi is offline", "No reading for over " + Math.round(OFFLINE_AFTER / 60) + " minutes.");
+}, 15000);
+
+connect();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
 </script>
 </body>
 </html>
