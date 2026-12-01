@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Water Leak Monitor</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1f6f8b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#eef3f1;--card:#fff;--ink:#0f2a2e;--mute:#58716f;--line:#cfdcd8;--ok:#1f7a55;--bad:#d1342c;--water:#1f6f8b;--onbad:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#0c1b1e;--card:#122529;--ink:#e6f1ef;--mute:#8fa9a6;--line:#24403f;--ok:#4cc38f;--bad:#ff5a4f;--water:#5bb6d6;--onbad:#1a0605}}
@@ -190,6 +196,10 @@ setInterval(() => {
 }, 15000);
 
 connect();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
 </script>
 </body>
 </html>
