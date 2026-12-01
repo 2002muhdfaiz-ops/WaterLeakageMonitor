@@ -47,6 +47,11 @@ input{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--l
 .panel summary::-webkit-details-marker{display:none}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 10px}
 .chip{font-size:13px;padding:6px 10px;border-radius:20px;background:var(--bg);border:1px solid var(--line);font-weight:500}
+.chat-box{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.msg{padding:10px 12px;border-radius:12px;font-size:15px;line-height:1.45;white-space:pre-wrap;max-width:92%}
+.msg.user{align-self:flex-end;background:var(--water);color:#fff}
+.msg.ai{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.msg.auto{border-left:4px solid var(--bad)}
 .ask-row{display:flex;gap:8px}
 .ai-out{margin-top:12px;padding:12px;border-radius:10px;background:var(--bg);font-size:15px;white-space:pre-wrap;line-height:1.5}
 .setup{margin:14px 0}
@@ -83,19 +88,23 @@ li.bad{color:var(--bad);font-weight:600}
     <button id="silence" hidden>Silence alarm</button>
   </div>
 
-  <!-- Feature 1: Context-Aware AI Leak Assistant -->
-  <details class="panel" id="aiPanel">
-    <summary><span>AI Leak Assistant (Gemini)</span><span class="note">Tap to ask</span></summary>
+  <!-- Feature 1: Context-Aware AI Leak & Problem Assistant -->
+  <details class="panel" id="aiPanel" open>
+    <summary>
+      <span>AI Leak &amp; Problem Assistant</span>
+      <button type="button" class="sm" id="clearChat" onclick="event.stopPropagation()">Clear</button>
+    </summary>
     <div class="chips">
-      <button type="button" class="chip" data-q="Explain my current sensor readings and AI leak risk level.">Explain current risk</button>
-      <button type="button" class="chip" data-q="What emergency steps should I take right now before a plumber arrives?">Emergency steps</button>
-      <button type="button" class="chip" data-q="Based on humidity, water, and vibration, is this likely a real pipe leak or condensation/noise?">Leak vs. noise?</button>
+      <button type="button" class="chip" data-q="Water is leaking! What immediate steps should I take right now?">What to do for leak</button>
+      <button type="button" class="chip" data-q="Check electrical safety and damage risks around this leak.">Safety check</button>
+      <button type="button" class="chip" data-q="How do I temporarily seal a leaking PVC or copper pipe joint?">Temporary pipe fix</button>
+      <button type="button" class="chip" data-q="Why might my sensor show Wet or Vibration right now? Help me troubleshoot.">Troubleshoot sensors</button>
     </div>
+    <div class="chat-box" id="chatBox"></div>
     <div class="ask-row">
-      <input id="aiPrompt" placeholder="Ask about your pipe status...">
+      <input id="aiPrompt" placeholder="Ask about leaks, repairs, or any problem...">
       <button class="main" id="askBtn" type="button">Ask</button>
     </div>
-    <div class="ai-out" id="aiReply" hidden></div>
   </details>
 
   <!-- Feature 3: Recent Events + One-Click Incident Report -->
@@ -119,7 +128,7 @@ li.bad{color:var(--bad);font-weight:600}
       <label for="topic">Topic (same as TOPIC in pi_monitor.py)</label>
       <input id="topic" autocomplete="off" spellcheck="false">
       <label for="apiKey">Gemini API Key (stored only on this phone)</label>
-      <input id="apiKey" type="password" placeholder="AIza..." autocomplete="off">
+      <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key..." autocomplete="off">
       <div style="margin-top:12px"><button class="main" id="save" type="button">Save Settings</button></div>
     </div>
   </details>
@@ -130,13 +139,20 @@ li.bad{color:var(--bad);font-weight:600}
 <script>
 const $ = id => document.getElementById(id);
 const SERVER = "https://ntfy.sh";
-const GEMINI_MODEL = "gemini-3.8-flash";
+const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen",
+  "gemini-3.6-flash"
+];
 const OFFLINE_AFTER = 12 * 60;
 
 let topic = "140165", apiKey = "", source = null, lastTs = 0;
 let soundOn = false, muted = false, audio = null, beepTimer = null, voiceTimer = null, alarming = false;
 let latestStatus = { temp: null, hum: null, water: false, vibration: false, risk: 0, state: "green" };
 let eventHistory = [];
+let chatHistory = [];
+let autoSuggestedLeak = false;
 
 try {
   topic = localStorage.getItem("topic") || "140165";
@@ -237,15 +253,21 @@ function onStatus(s, time) {
   if (s.water) {
     setHero("bad", "Water detected", "Check the pipe joint now. Alarm and voice alert active.");
     setAlarm(true, "Warning! Water leak detected at the pipe joint. Shut off the main water valve.");
+    if (!autoSuggestedLeak) {
+      autoSuggestedLeak = true;
+      triggerAutoLeakAdvice();
+    }
   } else if (isRed) {
     setHero("bad", "Leak warning (" + risk + "% risk)", "Sustained pipe vibration detected by AI.");
     setAlarm(true, "Warning! Sustained pipe vibration detected. High risk of water leak.");
   } else if (isYellow) {
     setHero("warn", "Early alert", "Elevated humidity or minor pipe vibration detected.");
     setAlarm(false);
+    autoSuggestedLeak = false;
   } else {
     setHero("", "No leak detected", "Everything is normal.");
     setAlarm(false);
+    autoSuggestedLeak = false;
   }
 }
 
@@ -272,64 +294,134 @@ function connect() {
   };
 }
 
-async function callGemini(promptText) {
+function getSystemInstruction() {
+  return `You are a helpful, practical AI Smart Home, Plumbing & IoT Assistant built into a Raspberry Pi Water Leakage Monitoring app.
+Live sensor readings right now:
+- Water sensor: ${latestStatus.water ? "WET (Water leak detected!)" : "DRY"}
+- SW-420 vibration sensor: ${latestStatus.vibration ? "VIBRATION DETECTED" : "NONE"}
+- AI vibration leak risk score: ${latestStatus.risk ?? 0}%
+- Temperature: ${latestStatus.temp ?? "not yet read"} °C
+- Humidity: ${latestStatus.hum ?? "not yet read"} %
+- Overall alert state: ${latestStatus.state ?? "unknown"}
+
+Guidelines:
+1. If Water is WET or a leak is active, prioritize clear, numbered emergency actions (shutting off main valve, checking nearby electrical outlets, containing water, inspecting joints).
+2. You can also answer ANY other question the user asks—whether about home plumbing repairs, dampness/mold, Raspberry Pi/sensor troubleshooting, or general questions.
+3. Keep answers clear, concise, and easy to read on a phone screen (no markdown asterisks ** or ### headers).`;
+}
+
+async function callGemini(contentsPayload, systemText = "") {
   if (!apiKey) {
     throw new Error("Please open 'Connection & Gemini API Settings' below and save your Gemini API Key first.");
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey
-    },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: promptText }] }]
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error?.message || "Gemini API request failed.");
+
+  let lastError = "All Gemini models are currently busy. Please try again in a few seconds.";
+
+  for (const model of GEMINI_MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const body = { contents: contentsPayload };
+    if (systemText) {
+      body.system_instruction = { parts: [{ text: systemText }] };
+    }
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) return text.replace(/\*\*/g, "");
+      } else {
+        lastError = data.error?.message || `HTTP ${res.status}`;
+        // Retry next model on high demand (503), rate limit (429), or unavailable model (404)
+        if ([404, 429, 500, 503].includes(res.status) || /high demand|overloaded|quota/i.test(lastError)) {
+          continue;
+        }
+        throw new Error(lastError);
+      }
+    } catch (err) {
+      if (err.message && !/fetch|network/i.test(err.message) && !/high demand|overloaded|quota|429|503|404/i.test(err.message)) {
+        throw err;
+      }
+      lastError = err.message;
+    }
   }
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || "No response returned.";
+  throw new Error(lastError);
 }
 
-/* AI Assistant Handlers */
+function appendChatBubble(role, text, isAuto = false) {
+  const box = $("chatBox");
+  const div = document.createElement("div");
+  div.className = "msg " + (role === "user" ? "user" : "ai") + (isAuto ? " auto" : "");
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+/* Automatic AI Leak Action Suggestion when Water = Wet */
+async function triggerAutoLeakAdvice() {
+  $("aiPanel").open = true;
+  if (!apiKey) {
+    appendChatBubble("ai", "WATER LEAK DETECTED!\n1. Turn off the main water valve immediately.\n2. Keep away from wet electrical sockets/appliances.\n3. Place a bucket or towel under the leaking pipe joint.\n\n(Add your Gemini API key in Settings below for custom AI diagnostics.)", true);
+    return;
+  }
+
+  const thinking = appendChatBubble("ai", "Water leak detected! Generating immediate action plan...", true);
+  const prompt = "Water has just been detected by my sensor! Give me a short, urgent 4-step action checklist for what I should do right now based on my current sensor readings.";
+
+  try {
+    const reply = await callGemini([{ role: "user", parts: [{ text: prompt }] }], getSystemInstruction());
+    thinking.textContent = "WATER LEAK ACTION PLAN:\n" + reply;
+    chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+    chatHistory.push({ role: "model", parts: [{ text: reply }] });
+  } catch (err) {
+    thinking.textContent = "WATER LEAK DETECTED! Shut off the main water valve and check nearby electrical outlets immediately. (AI error: " + err.message + ")";
+  }
+}
+
+/* Interactive Chat Handler (Supports Follow-ups & Any Problem) */
 async function askAssistant(question) {
   const q = question.trim();
   if (!q) return;
-  const out = $("aiReply");
-  out.hidden = false;
-  out.textContent = "Analyzing live sensor data...";
+  $("aiPrompt").value = "";
+  appendChatBubble("user", q);
+  const thinking = appendChatBubble("ai", "Thinking...");
   $("askBtn").disabled = true;
 
-  const context = `You are a concise, practical smart water-leakage assistant for a Raspberry Pi pipe monitoring system.
-Live sensor readings:
-- Temperature: ${latestStatus.temp ?? "unknown"} °C
-- Humidity: ${latestStatus.hum ?? "unknown"} %
-- Water contact sensor: ${latestStatus.water ? "WET (Water detected)" : "DRY"}
-- SW-420 vibration sensor: ${latestStatus.vibration ? "VIBRATION DETECTED" : "STILL"}
-- AI vibration leak risk score: ${latestStatus.risk ?? 0}%
-- Current system state: ${latestStatus.state ?? "unknown"}
-
-User question: ${q}
-Give a clear, helpful response in 3–5 short sentences.`;
+  chatHistory.push({ role: "user", parts: [{ text: q }] });
+  if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
 
   try {
-    out.textContent = await callGemini(context);
+    const reply = await callGemini(chatHistory, getSystemInstruction());
+    thinking.textContent = reply;
+    chatHistory.push({ role: "model", parts: [{ text: reply }] });
   } catch (err) {
-    out.textContent = "Error: " + err.message;
+    chatHistory.pop();
+    thinking.textContent = "Error: " + err.message;
   } finally {
     $("askBtn").disabled = false;
   }
 }
 
 $("askBtn").onclick = () => askAssistant($("aiPrompt").value);
+$("aiPrompt").addEventListener("keydown", e => {
+  if (e.key === "Enter") askAssistant($("aiPrompt").value);
+});
+
+$("clearChat").onclick = () => {
+  chatHistory = [];
+  $("chatBox").innerHTML = "";
+};
+
 document.querySelectorAll(".chip").forEach(btn => {
-  btn.onclick = () => {
-    $("aiPrompt").value = btn.dataset.q;
-    askAssistant(btn.dataset.q);
-  };
+  btn.onclick = () => askAssistant(btn.dataset.q);
 });
 
 /* Incident Report Export Handler */
@@ -349,14 +441,14 @@ Current readings: Temp=${latestStatus.temp ?? "N/A"}°C, Humidity=${latestStatus
 Timestamped Event Log:
 ${logsText}
 
-Format with short plain-text headings:
+Format with plain-text numbered sections (no markdown symbols):
 1. Current System Status
 2. Timeline Summary
 3. Probable Root Cause
 4. Recommended Action`;
 
   try {
-    out.textContent = await callGemini(prompt);
+    out.textContent = await callGemini([{ role: "user", parts: [{ text: prompt }] }]);
   } catch (err) {
     out.textContent = "Error: " + err.message;
   } finally {
