@@ -66,6 +66,7 @@ li.bad{color:var(--bad);font-weight:600}
 
   <div class="bar">
     <button class="main" id="enable">Turn on alerts</button>
+    <button id="test" hidden>Test sound</button>
     <button id="silence" hidden>Silence alarm</button>
   </div>
 
@@ -83,7 +84,7 @@ li.bad{color:var(--bad);font-weight:600}
 <script>
 const $ = id => document.getElementById(id);
 const SERVER = "https://ntfy.sh";
-const OFFLINE_AFTER = 12 * 60;   // seconds without a status update
+const OFFLINE_AFTER = 12 * 60;
 let topic = "", source = null, lastTs = 0;
 let soundOn = false, muted = false, audio = null, beepTimer = null, alarming = false;
 
@@ -111,10 +112,15 @@ function addLog(text, bad, time) {
 
 function beep() {
   if (!audio) return;
+  if (audio.state === "suspended") audio.resume();
   const o = audio.createOscillator(), g = audio.createGain();
-  o.type = "square"; o.frequency.value = 880; g.gain.value = 0.15;
-  o.connect(g); g.connect(audio.destination);
-  o.start(); o.stop(audio.currentTime + 0.3);
+  o.type = "square";
+  o.frequency.value = 880;
+  g.gain.value = 0.6;
+  o.connect(g);
+  g.connect(audio.destination);
+  o.start();
+  o.stop(audio.currentTime + 0.35);
 }
 
 function setAlarm(on) {
@@ -122,7 +128,10 @@ function setAlarm(on) {
   alarming = on;
   $("silence").hidden = !on;
   clearInterval(beepTimer);
-  if (on && soundOn && !muted) { beep(); beepTimer = setInterval(() => { if (!muted) beep(); }, 700); }
+  if (on && soundOn && !muted) {
+    beep();
+    beepTimer = setInterval(() => { if (!muted) beep(); }, 700);
+  }
 }
 
 function notify(text) {
@@ -140,7 +149,7 @@ function onStatus(s, time) {
   $("water").className = s.water ? "bad" : "ok";
   $("vib").textContent = s.vibration ? "Detected" : "None";
   $("vib").className = s.vibration ? "bad" : "ok";
-  const bad = s.water || s.vibration;
+  const bad = Boolean(s.water || s.vibration);
   if (s.water) setHero("bad", "Water detected", "Check the area now. The alarm is on.");
   else if (s.vibration) setHero("bad", "Vibration detected", "Something is shaking near the sensor.");
   else setHero("", "No leak detected", "Everything is normal.");
@@ -162,7 +171,10 @@ function connect() {
       try { onStatus(JSON.parse(m.message), m.time); } catch (x) {}
     } else {
       addLog(m.message, true, m.time);
-      if (fresh) notify(m.message);
+      if (fresh) {
+        notify(m.message);
+        setAlarm(true);
+      }
     }
   };
 }
@@ -178,13 +190,19 @@ $("save").onclick = () => {
 $("enable").onclick = async () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   await audio.resume();
-  soundOn = true; muted = false;
+  soundOn = true;
+  muted = false;
   beep();
-  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  if ("Notification" in window && Notification.permission === "default") {
+    await Notification.requestPermission();
+  }
   $("enable").textContent = "Alerts are on";
   $("enable").disabled = true;
+  $("test").hidden = false;
   if (alarming) setAlarm(true);
 };
+
+$("test").onclick = () => beep();
 
 $("silence").onclick = () => { muted = true; clearInterval(beepTimer); };
 
