@@ -125,7 +125,7 @@ li.bad{color:var(--bad);font-weight:600}
   <details class="panel">
     <summary><span>Connection &amp; Gemini API Settings</span><span class="note">Configure</span></summary>
     <div class="setup">
-      <label for="topic">Topic (same as TOPIC in pi_monitor.py)</label>
+      <label for="topic">Topic (same as TOPIC in tryapss.py)</label>
       <input id="topic" autocomplete="off" spellcheck="false">
       <label for="apiKey">Gemini API Key (stored only on this phone)</label>
       <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key..." autocomplete="off">
@@ -147,12 +147,13 @@ const GEMINI_MODELS = [
 ];
 const OFFLINE_AFTER = 12 * 60;
 
-let topic = "140165", apiKey = "", source = null, lastTs = 0;
+let topic = "140165", apiKey = "", source = null, pollTimer = null, lastTs = 0;
 let soundOn = false, muted = false, audio = null, beepTimer = null, voiceTimer = null, alarming = false;
 let latestStatus = { temp: null, hum: null, water: false, vibration: false, risk: 0, state: "green" };
 let eventHistory = [];
 let chatHistory = [];
 let autoSuggestedLeak = false;
+const seenIds = new Set();
 
 try {
   topic = localStorage.getItem("topic") || "140165";
@@ -245,10 +246,10 @@ function onStatus(s, time) {
 
   const risk = s.risk != null ? s.risk : 0;
   $("risk").textContent = risk + " %";
-  $("risk").className = risk >= 85 ? "bad" : (risk >= 60 ? "warn" : "ok");
+  $("risk").className = risk >= 80 ? "bad" : (risk >= 50 ? "warn" : "ok");
 
-  const isRed = Boolean(s.water || s.state === "red" || risk >= 85);
-  const isYellow = !isRed && Boolean(s.state === "yellow" || risk >= 60 || (s.hum != null && s.hum > 70));
+  const isRed = Boolean(s.water || s.state === "red" || risk >= 80);
+  const isYellow = !isRed && Boolean(s.state === "yellow" || risk >= 50 || (s.hum != null && s.hum > 70));
 
   if (s.water) {
     setHero("bad", "Water detected", "Check the pipe joint now. Alarm and voice alert active.");
@@ -271,26 +272,56 @@ function onStatus(s, time) {
   }
 }
 
+function handleNtfyEvent(m) {
+  if (!m || m.event !== "message") return;
+  if (m.id) {
+    if (seenIds.has(m.id)) return;
+    seenIds.add(m.id);
+    if (seenIds.size > 250) {
+      seenIds.delete(seenIds.values().next().value);
+    }
+  }
+  const fresh = Date.now() / 1000 - m.time < 60;
+  if (m.topic.endsWith("-data")) {
+    try { onStatus(JSON.parse(m.message), m.time); } catch (x) {}
+  } else {
+    addLog(m.message, true, m.time);
+    if (fresh) {
+      notify(m.message);
+      setAlarm(true, "Warning! " + m.message);
+    }
+  }
+}
+
+/* HTTP Polling Fallback (fixes iOS Safari 4G SSE stalling) */
+async function pollNtfy() {
+  if (!topic) return;
+  try {
+    const url = `${SERVER}/${encodeURIComponent(topic)}-data,${encodeURIComponent(topic)}-alert/json?poll=1&since=30m`;
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return;
+    const text = await res.text();
+    for (const line of text.trim().split("\n")) {
+      if (!line) continue;
+      try { handleNtfyEvent(JSON.parse(line)); } catch (x) {}
+    }
+  } catch (e) {}
+}
+
 function connect() {
   if (source) source.close();
+  clearInterval(pollTimer);
   if (!topic) return;
+
+  pollNtfy();
+  pollTimer = setInterval(pollNtfy, 4000);
+
   const url = `${SERVER}/${encodeURIComponent(topic)}-data,${encodeURIComponent(topic)}-alert/sse?since=30m`;
   source = new EventSource(url);
   source.onopen = () => { if (!lastTs) setHero("wait", "Waiting for the Pi…", "Connected to topic " + topic + ". Waiting for first reading."); };
   source.onerror = () => { if (!lastTs) setHero("wait", "Can’t connect", "Check your internet connection."); };
   source.onmessage = e => {
-    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-    if (m.event !== "message") return;
-    const fresh = Date.now() / 1000 - m.time < 60;
-    if (m.topic.endsWith("-data")) {
-      try { onStatus(JSON.parse(m.message), m.time); } catch (x) {}
-    } else {
-      addLog(m.message, true, m.time);
-      if (fresh) {
-        notify(m.message);
-        setAlarm(true, "Warning! " + m.message);
-      }
-    }
+    try { handleNtfyEvent(JSON.parse(e.data)); } catch (x) {}
   };
 }
 
@@ -339,7 +370,6 @@ async function callGemini(contentsPayload, systemText = "") {
         if (text) return text.replace(/\*\*/g, "");
       } else {
         lastError = data.error?.message || `HTTP ${res.status}`;
-        // Retry next model on high demand (503), rate limit (429), or unavailable model (404)
         if ([404, 429, 500, 503].includes(res.status) || /high demand|overloaded|quota/i.test(lastError)) {
           continue;
         }
@@ -365,7 +395,6 @@ function appendChatBubble(role, text, isAuto = false) {
   return div;
 }
 
-/* Automatic AI Leak Action Suggestion when Water = Wet */
 async function triggerAutoLeakAdvice() {
   $("aiPanel").open = true;
   if (!apiKey) {
@@ -386,7 +415,6 @@ async function triggerAutoLeakAdvice() {
   }
 }
 
-/* Interactive Chat Handler (Supports Follow-ups & Any Problem) */
 async function askAssistant(question) {
   const q = question.trim();
   if (!q) return;
@@ -400,122 +428,4 @@ async function askAssistant(question) {
 
   try {
     const reply = await callGemini(chatHistory, getSystemInstruction());
-    thinking.textContent = reply;
-    chatHistory.push({ role: "model", parts: [{ text: reply }] });
-  } catch (err) {
-    chatHistory.pop();
-    thinking.textContent = "Error: " + err.message;
-  } finally {
-    $("askBtn").disabled = false;
-  }
-}
-
-$("askBtn").onclick = () => askAssistant($("aiPrompt").value);
-$("aiPrompt").addEventListener("keydown", e => {
-  if (e.key === "Enter") askAssistant($("aiPrompt").value);
-});
-
-$("clearChat").onclick = () => {
-  chatHistory = [];
-  $("chatBox").innerHTML = "";
-};
-
-document.querySelectorAll(".chip").forEach(btn => {
-  btn.onclick = () => askAssistant(btn.dataset.q);
-});
-
-/* Incident Report Export Handler */
-$("reportBtn").onclick = async () => {
-  const box = $("reportBox");
-  const out = $("reportText");
-  box.hidden = false;
-  out.textContent = "Generating incident summary with Gemini...";
-  $("reportBtn").disabled = true;
-
-  const logsText = eventHistory.length
-    ? eventHistory.map(e => `- [${e.time}] ${e.text}`).join("\n")
-    : "- No alert events recorded during this session.";
-
-  const prompt = `Generate a clean, structured Water Leakage Monitoring Incident Report for an engineering project demonstration (EEE630).
-Current readings: Temp=${latestStatus.temp ?? "N/A"}°C, Humidity=${latestStatus.hum ?? "N/A"}%, Water=${latestStatus.water ? "WET" : "DRY"}, Vibration=${latestStatus.vibration ? "ACTIVE" : "NONE"}, AI Leak Risk=${latestStatus.risk ?? 0}%.
-Timestamped Event Log:
-${logsText}
-
-Format with plain-text numbered sections (no markdown symbols):
-1. Current System Status
-2. Timeline Summary
-3. Probable Root Cause
-4. Recommended Action`;
-
-  try {
-    out.textContent = await callGemini([{ role: "user", parts: [{ text: prompt }] }]);
-  } catch (err) {
-    out.textContent = "Error: " + err.message;
-  } finally {
-    $("reportBtn").disabled = false;
-  }
-};
-
-$("copyReport").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText($("reportText").textContent);
-    $("copyReport").textContent = "Copied!";
-    setTimeout(() => { $("copyReport").textContent = "Copy Report"; }, 2000);
-  } catch (e) {}
-};
-
-$("save").onclick = () => {
-  topic = $("topic").value.trim() || "140165";
-  apiKey = $("apiKey").value.trim();
-  try {
-    localStorage.setItem("topic", topic);
-    localStorage.setItem("gemini_key", apiKey);
-  } catch (e) {}
-  lastTs = 0;
-  setHero("wait", "Connecting…", "Connecting to topic " + topic + "…");
-  connect();
-};
-
-$("enable").onclick = async () => {
-  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-  await audio.resume();
-  soundOn = true;
-  muted = false;
-  beep();
-  speak("Alerts and voice warnings are now active.");
-  if ("Notification" in window && Notification.permission === "default") {
-    await Notification.requestPermission();
-  }
-  $("enable").textContent = "Alerts are on";
-  $("enable").disabled = true;
-  $("test").hidden = false;
-  if (alarming) setAlarm(true, "Warning! Active leak alarm.");
-};
-
-$("test").onclick = () => {
-  beep();
-  speak("Test alert. Water leak voice warning is working.");
-};
-
-$("silence").onclick = () => {
-  muted = true;
-  clearInterval(beepTimer);
-  clearInterval(voiceTimer);
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-};
-
-setInterval(() => {
-  if (!lastTs) return;
-  const age = Math.floor(Date.now() / 1000 - lastTs);
-  $("age").textContent = "Last reading " + (age < 90 ? "just now" : Math.round(age / 60) + " min ago") + ". Keep this page open to hear the alarm.";
-  if (age > OFFLINE_AFTER) setHero("wait", "Pi is offline", "No reading for over " + Math.round(OFFLINE_AFTER / 60) + " minutes.");
-}, 15000);
-
-connect();
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-}
-</script>
-</body>
-</html>
+    thinking
