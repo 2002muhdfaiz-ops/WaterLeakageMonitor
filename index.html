@@ -145,10 +145,9 @@ const $ = id => document.getElementById(id);
 const DEFAULT_FIREBASE_URL = "https://YOUR-PROJECT-ID-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const GEMINI_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-4-hydrogen",
-  "gemini-3.6-flash"
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash"
 ];
 const OFFLINE_AFTER = 12 * 60;
 
@@ -275,7 +274,12 @@ function onStatus(s) {
   $("risk").className = risk >= 80 ? "bad" : (risk >= 50 ? "warn" : "ok");
 
   const isRed = Boolean(s.water || s.state === "red" || risk >= 80);
-  const isYellow = !isRed && Boolean(s.state === "yellow" || risk >= 50 || (s.hum != null && s.hum > 70));
+  const isYellow = !isRed && Boolean(
+    s.state === "yellow" ||
+    risk >= 50 ||
+    (s.temp != null && s.temp < 20) ||
+    (s.hum != null && (s.hum < 40 || s.hum > 70))
+  );
 
   if (s.water) {
     setHero("bad", "Water detected", "Check the pipe joint now. Alarm and voice alert active.");
@@ -288,7 +292,7 @@ function onStatus(s) {
     setHero("bad", "Leak warning (" + risk + "% risk)", "Sustained pipe vibration detected by AI.");
     setAlarm(true, "Warning! Sustained pipe vibration detected. High risk of water leak.");
   } else if (isYellow) {
-    setHero("warn", "Early alert", "Elevated humidity or minor pipe vibration detected.");
+    setHero("warn", "Early alert", "Lab temperature/humidity out of range or minor pipe vibration detected.");
     setAlarm(false);
     autoSuggestedLeak = false;
   } else {
@@ -324,9 +328,11 @@ function connect() {
     return;
   }
 
+  // Instant REST snapshot + 2.5s sync (reliable on iOS Safari & 4G)
   fetchFirebaseSnapshot();
   pollTimer = setInterval(fetchFirebaseSnapshot, 2500);
 
+  // Live Firebase SSE stream for sub-second updates
   try {
     source = new EventSource(`${base}/devices/${encodeURIComponent(topic)}/status.json`);
     source.addEventListener("put", e => {
