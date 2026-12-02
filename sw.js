@@ -1,4 +1,4 @@
-const CACHE = "leak-monitor-v8";
+const CACHE = "leak-monitor-v9";
 const SHELL = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", e => {
