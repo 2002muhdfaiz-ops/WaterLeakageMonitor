@@ -1,4 +1,4 @@
-const CACHE = "leak-monitor-v5";
+const CACHE = "leak-monitor-v7";
 const SHELL = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", e => {
@@ -18,8 +18,4 @@ self.addEventListener("fetch", e => {
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
-      return res;
-    }).catch(() => caches.match(e.request))
-  );
-});
+      caches.open(CACHE).then
