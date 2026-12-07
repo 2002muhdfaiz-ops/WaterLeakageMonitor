@@ -1,25 +1,60 @@
-const CACHE = "leak-monitor-v9";
-const SHELL = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+function applyCamData(cam) {
+  if (cam && cam.img && cam.ts && cam.ts !== lastCamTs) {
+    lastCamTs = cam.ts;
+    $("piCam").src = "data:image/jpeg;base64," + cam.img;
+    $("camStatus").textContent = "Live • Auto-Detect ON";
+  }
+}
 
-self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
-  self.skipWaiting();
-});
+async function fetchCameraFrame() {
+  const base = firebaseUrl.replace(/\/+$/, "");
+  if (!base) return;
+  try {
+    const res = await fetch(`${base}/devices/${encodeURIComponent(topic)}/cam.json`, { cache: "no-store" });
+    if (res.ok) applyCamData(await res.json());
+  } catch (e) {}
+}
 
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
-  self.clients.claim();
-});
+function connect() {
+  if (source) source.close();
+  if (camSource) camSource.close();
+  clearInterval(pollTimer);
+  clearInterval(camPollTimer);
 
-self.addEventListener("fetch", e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
-      return res;
-    }).catch(() => caches.match(e.request))
-  );
-});
+  const base = firebaseUrl.replace(/\/+$/, "");
+  if (!base || base.includes("YOUR-PROJECT-ID")) {
+    setHero("wait", "Setup required", "Open 'Firebase & Gemini API Settings' below and paste your Firebase Database URL.");
+    return;
+  }
+
+  syncKeyToFirebase();
+  fetchFirebaseSnapshot();
+  fetchCameraFrame();
+  pollTimer = setInterval(fetchFirebaseSnapshot, 2500);
+  camPollTimer = setInterval(fetchCameraFrame, 3000);
+
+  try {
+    source = new EventSource(`${base}/devices/${encodeURIComponent(topic)}/status.json`);
+    source.addEventListener("put", e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.path === "/" && msg.data) onStatus(msg.data);
+      } catch (x) {}
+    });
+    source.addEventListener("patch", e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.data) onStatus({ ...latestStatus, ...msg.data });
+      } catch (x) {}
+    });
+
+    // Instant live camera stream push from Firebase
+    camSource = new EventSource(`${base}/devices/${encodeURIComponent(topic)}/cam.json`);
+    camSource.addEventListener("put", e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.path === "/" && msg.data) applyCamData(msg.data);
+      } catch (x) {}
+    });
+  } catch (e) {}
+}
