@@ -63,6 +63,7 @@ li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-conte
 li time{color:var(--mute);white-space:nowrap}
 li.bad{color:var(--bad);font-weight:600}
 .note{color:var(--mute);font-size:14px}
+.cam-frame{width:100%;min-height:200px;border-radius:10px;border:1px solid var(--line);display:block;background:#0a0f12;object-fit:cover}
 </style>
 </head>
 <body>
@@ -87,6 +88,22 @@ li.bad{color:var(--bad);font-weight:600}
     <button id="test" hidden>Test sound &amp; voice</button>
     <button id="silence" hidden>Silence alarm</button>
   </div>
+
+  <!-- Live Raspberry Pi CCTV & Gemini Vision Ceiling Inspector -->
+  <details class="panel" id="cctvPanel" open>
+    <summary>
+      <span>Live CCTV &amp; Ceiling Leak Vision</span>
+      <span class="note" id="camStatus">Connecting…</span>
+    </summary>
+    <div style="margin-top:12px">
+      <img id="piCam" class="cam-frame" alt="Raspberry Pi Live CCTV Feed">
+    </div>
+    <div class="bar" style="margin-bottom:0">
+      <button class="main" id="scanCamBtn" type="button">Scan Ceiling / Pipe with AI</button>
+      <button id="refreshCamBtn" type="button">Reconnect Camera</button>
+    </div>
+    <div class="ai-out" id="camAiOut" hidden></div>
+  </details>
 
   <!-- Context-Aware AI Leak & Problem Assistant -->
   <details class="panel" id="aiPanel" open>
@@ -123,13 +140,15 @@ li.bad{color:var(--bad);font-weight:600}
   </div>
 
   <details class="panel">
-    <summary><span>Firebase &amp; Gemini API Settings</span><span class="note">Configure</span></summary>
+    <summary><span>Firebase, Camera &amp; Gemini API Settings</span><span class="note">Configure</span></summary>
     <div class="setup">
       <label for="fbUrl">Firebase Realtime Database URL</label>
-      <input id="fbUrl" placeholder="https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app" autocomplete="off" spellcheck="false">
-      <label for="topic">Device ID (same as TOPIC in tryapss.py)</label>
+      <input id="fbUrl" placeholder="https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app" autocomplete="off" spellcheck="false">
+      <label for="topic">Device ID (same as TOPIC in leak_cctv_system.py)</label>
       <input id="topic" autocomplete="off" spellcheck="false">
-      <label for="apiKey">Gemini API Key (stored only on this phone)</label>
+      <label for="camHost">Raspberry Pi Camera IP:Port</label>
+      <input id="camHost" placeholder="172.20.10.6:8080" autocomplete="off" spellcheck="false">
+      <label for="apiKey">Gemini API Key (stored only on this device)</label>
       <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key..." autocomplete="off">
       <div style="margin-top:12px"><button class="main" id="save" type="button">Save Settings</button></div>
     </div>
@@ -141,8 +160,7 @@ li.bad{color:var(--bad);font-weight:600}
 <script>
 const $ = id => document.getElementById(id);
 
-// Paste your Firebase Realtime Database URL below so every phone connects automatically:
-const DEFAULT_FIREBASE_URL = "https://YOUR-PROJECT-ID-default-rtdb.asia-southeast1.firebasedatabase.app";
+const DEFAULT_FIREBASE_URL = "https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const GEMINI_MODELS = [
   "gemini-3.8-flash",
@@ -151,7 +169,7 @@ const GEMINI_MODELS = [
 ];
 const OFFLINE_AFTER = 12 * 60;
 
-let firebaseUrl = DEFAULT_FIREBASE_URL, topic = "140165", apiKey = "";
+let firebaseUrl = DEFAULT_FIREBASE_URL, topic = "140165", camHost = "172.20.10.6:8080", apiKey = "";
 let source = null, pollTimer = null, lastTs = 0;
 let soundOn = false, muted = false, audio = null, beepTimer = null, voiceTimer = null, alarming = false;
 let latestStatus = { temp: null, hum: null, water: false, vibration: false, risk: 0, state: "green" };
@@ -164,11 +182,13 @@ try {
   const savedFb = localStorage.getItem("firebase_url");
   if (savedFb && !savedFb.includes("YOUR-PROJECT-ID")) firebaseUrl = savedFb;
   topic = localStorage.getItem("topic") || "140165";
+  camHost = localStorage.getItem("cam_host") || "172.20.10.6:8080";
   apiKey = localStorage.getItem("gemini_key") || "";
 } catch (e) {}
 
-$("fbUrl").value = firebaseUrl.includes("YOUR-PROJECT-ID") ? "" : firebaseUrl;
+$("fbUrl").value = firebaseUrl;
 $("topic").value = topic;
+$("camHost").value = camHost;
 $("apiKey").value = apiKey;
 
 function setHero(kind, head, sub) {
@@ -176,6 +196,22 @@ function setHero(kind, head, sub) {
   $("headline").textContent = head;
   $("sub").textContent = sub;
 }
+
+function loadCameraStream() {
+  const host = camHost.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  $("camStatus").textContent = "Connecting…";
+  $("piCam").src = `http://${host}/stream.mjpg?t=${Date.now()}`;
+}
+
+$("piCam").onload = () => {
+  $("camStatus").textContent = "Live";
+};
+
+$("piCam").onerror = () => {
+  $("camStatus").textContent = "Offline (check Pi / Wi-Fi)";
+};
+
+$("refreshCamBtn").onclick = loadCameraStream;
 
 function renderAlerts(alertsObj) {
   if (!alertsObj || typeof alertsObj !== "object") return;
@@ -324,15 +360,13 @@ function connect() {
 
   const base = firebaseUrl.replace(/\/+$/, "");
   if (!base || base.includes("YOUR-PROJECT-ID")) {
-    setHero("wait", "Setup required", "Open 'Firebase & Gemini API Settings' below and paste your Firebase Database URL.");
+    setHero("wait", "Setup required", "Open 'Firebase, Camera & Gemini API Settings' below and paste your Firebase Database URL.");
     return;
   }
 
-  // Instant REST snapshot + 2.5s sync (reliable on iOS Safari & 4G)
   fetchFirebaseSnapshot();
   pollTimer = setInterval(fetchFirebaseSnapshot, 2500);
 
-  // Live Firebase SSE stream for sub-second updates
   try {
     source = new EventSource(`${base}/devices/${encodeURIComponent(topic)}/status.json`);
     source.addEventListener("put", e => {
@@ -368,7 +402,7 @@ Guidelines:
 
 async function callGemini(contentsPayload, systemText = "") {
   if (!apiKey) {
-    throw new Error("Please open 'Firebase & Gemini API Settings' below and save your Gemini API Key first.");
+    throw new Error("Please open 'Firebase, Camera & Gemini API Settings' below and save your Gemini API Key first.");
   }
 
   let lastError = "All Gemini models are currently busy. Please try again in a few seconds.";
@@ -409,6 +443,43 @@ async function callGemini(contentsPayload, systemText = "") {
   }
   throw new Error(lastError);
 }
+
+$("scanCamBtn").onclick = async () => {
+  const out = $("camAiOut");
+  out.hidden = false;
+  out.textContent = "Capturing camera frame and inspecting for wet ceiling / leaks...";
+  $("scanCamBtn").disabled = true;
+
+  try {
+    const host = camHost.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+    const snapRes = await fetch(`http://${host}/snapshot.jpg`, { cache: "no-store" });
+    if (!snapRes.ok) throw new Error("Could not grab snapshot from Raspberry Pi camera.");
+
+    const blob = await snapRes.blob();
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+    const prompt = "Inspect this CCTV camera image of a ceiling, wall, or water pipe. Check carefully for wet ceiling patches, dark damp water stains, bubbling/peeling paint, condensation, or active water droplets. Reply in plain text (no markdown symbols) with:\n1. Visual Status: WET / DAMP DETECTED or DRY / NORMAL\n2. What is Visible: (1-2 short sentences)\n3. Recommended Action: (1 short sentence)";
+
+    const reply = await callGemini([{
+      role: "user",
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: "image/jpeg", data: base64Data } }
+      ]
+    }]);
+
+    out.textContent = reply;
+  } catch (err) {
+    out.textContent = "Camera AI Scan Error: " + err.message;
+  } finally {
+    $("scanCamBtn").disabled = false;
+  }
+};
 
 function appendChatBubble(role, text, isAuto = false) {
   const box = $("chatBox");
@@ -520,16 +591,19 @@ $("save").onclick = () => {
   const enteredFb = $("fbUrl").value.trim().replace(/\/+$/, "");
   firebaseUrl = enteredFb || DEFAULT_FIREBASE_URL;
   topic = $("topic").value.trim() || "140165";
+  camHost = $("camHost").value.trim() || "172.20.10.6:8080";
   apiKey = $("apiKey").value.trim();
   try {
     if (enteredFb) localStorage.setItem("firebase_url", enteredFb);
     localStorage.setItem("topic", topic);
+    localStorage.setItem("cam_host", camHost);
     localStorage.setItem("gemini_key", apiKey);
   } catch (e) {}
   lastTs = 0;
   seenAlerts.clear();
   setHero("wait", "Connecting…", "Connecting to Firebase Realtime Database…");
   connect();
+  loadCameraStream();
 };
 
 $("enable").onclick = async () => {
@@ -568,6 +642,7 @@ setInterval(() => {
 }, 15000);
 
 connect();
+loadCameraStream();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
