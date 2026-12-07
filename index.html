@@ -74,4 +74,698 @@ li.bad{color:var(--bad);font-weight:600}
 
   <section class="hero wait" id="hero" aria-live="assertive">
     <h2 id="headline">Connecting…</h2>
-    <p id="sub">Connecting to
+    <p id="sub">Connecting to Firebase Realtime Database…</p>
+  </section>
+
+  <div class="row">
+    <div class="box"><span>Temperature</span><b id="temp">–</b></div>
+    <div class="box"><span>Humidity</span><b id="hum">–</b></div>
+    <div class="box"><span>Water</span><b id="water">–</b></div>
+    <div class="box"><span>Vibration</span><b id="vib">–</b></div>
+    <div class="box wide"><span>AI Leak Risk (SW-420 Pattern)</span><b id="risk">–</b></div>
+  </div>
+
+  <div class="bar">
+    <button class="main" id="enable">Turn on alerts</button>
+    <button id="test" hidden>Test sound &amp; voice</button>
+    <button id="silence" hidden>Silence alarm</button>
+  </div>
+
+  <!-- Automatic Live Raspberry Pi CCTV & Gemini Vision Ceiling Inspector -->
+  <details class="panel" id="cctvPanel" open>
+    <summary>
+      <span>Live CCTV &amp; Auto Ceiling Vision</span>
+      <span class="note" id="camStatus">Connecting…</span>
+    </summary>
+    <div style="margin-top:12px">
+      <img id="piCam" class="cam-frame" alt="Raspberry Pi Live CCTV Feed">
+    </div>
+    <div class="bar" style="margin-bottom:0">
+      <button class="main" id="autoScanBtn" type="button">Auto-Detect: ON (25s)</button>
+      <button id="scanCamBtn" type="button">Scan Now</button>
+      <button id="refreshCamBtn" type="button">Reconnect</button>
+    </div>
+    <div class="ai-out" id="camAiOut">Waiting for live camera stream to begin automatic ceiling/pipe leak detection…</div>
+  </details>
+
+  <!-- Context-Aware AI Leak & Problem Assistant -->
+  <details class="panel" id="aiPanel" open>
+    <summary>
+      <span>AI Leak &amp; Problem Assistant</span>
+      <button type="button" class="sm" id="clearChat" onclick="event.stopPropagation()">Clear</button>
+    </summary>
+    <div class="chips">
+      <button type="button" class="chip" data-q="Water is leaking! What immediate steps should I take right now?">What to do for leak</button>
+      <button type="button" class="chip" data-q="Check electrical safety and damage risks around this leak.">Safety check</button>
+      <button type="button" class="chip" data-q="How do I temporarily seal a leaking PVC or copper pipe joint?">Temporary pipe fix</button>
+      <button type="button" class="chip" data-q="Why might my sensor show Wet or Vibration right now? Help me troubleshoot.">Troubleshoot sensors</button>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+    <div class="ask-row">
+      <input id="aiPrompt" placeholder="Ask about leaks, repairs, or any problem...">
+      <button class="main" id="askBtn" type="button">Ask</button>
+    </div>
+  </details>
+
+  <!-- Recent Events + One-Click Incident Report -->
+  <div class="sec-head">
+    <h3>Recent events</h3>
+    <button class="sm" id="reportBtn" type="button">Generate Report</button>
+  </div>
+  <ul id="log"><li><span>No events yet</span></li></ul>
+
+  <div class="panel" id="reportBox" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <strong>EEE630 Incident Summary</strong>
+      <button class="sm" id="copyReport" type="button">Copy Report</button>
+    </div>
+    <div class="ai-out" id="reportText" style="margin-top:0"></div>
+  </div>
+
+  <details class="panel">
+    <summary><span>Firebase, Camera &amp; Gemini API Settings</span><span class="note">Configure</span></summary>
+    <div class="setup">
+      <label for="fbUrl">Firebase Realtime Database URL</label>
+      <input id="fbUrl" placeholder="https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app" autocomplete="off" spellcheck="false">
+      <label for="topic">Device ID (same as TOPIC in leak_cctv_system.py)</label>
+      <input id="topic" autocomplete="off" spellcheck="false">
+      <label for="camHost">Raspberry Pi Camera URL or IP:Port</label>
+      <input id="camHost" placeholder="https://xxxx.trycloudflare.com or 172.20.10.6:8080" autocomplete="off" spellcheck="false">
+      <label for="apiKey">Gemini API Key (stored only on this device)</label>
+      <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key..." autocomplete="off">
+      <div style="margin-top:12px"><button class="main" id="save" type="button">Save Settings</button></div>
+    </div>
+  </details>
+
+  <p class="note" id="age"></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const DEFAULT_FIREBASE_URL = "https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+const GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash"
+];
+const OFFLINE_AFTER = 12 * 60;
+const AUTO_SCAN_INTERVAL_MS = 25000;
+
+let firebaseUrl = DEFAULT_FIREBASE_URL, topic = "140165", camHost = "172.20.10.6:8080", apiKey = "";
+let source = null, pollTimer = null, lastTs = 0;
+let soundOn = false, muted = false, audio = null, beepTimer = null, voiceTimer = null, alarming = false;
+let latestStatus = { temp: null, hum: null, water: false, vibration: false, risk: 0, state: "green" };
+let eventHistory = [];
+let chatHistory = [];
+let autoSuggestedLeak = false;
+const seenAlerts = new Set();
+
+// Camera & Automatic Vision State
+let camOnline = false;
+let autoScanEnabled = true;
+let isScanningCam = false;
+let autoScanTimer = null;
+let visionLeak = false;
+let visionAlertLogged = false;
+
+try {
+  const savedFb = localStorage.getItem("firebase_url");
+  if (savedFb && !savedFb.includes("YOUR-PROJECT-ID")) firebaseUrl = savedFb;
+  topic = localStorage.getItem("topic") || "140165";
+  camHost = localStorage.getItem("cam_host") || "172.20.10.6:8080";
+  apiKey = localStorage.getItem("gemini_key") || "";
+  const savedAuto = localStorage.getItem("cam_auto_scan");
+  if (savedAuto !== null) autoScanEnabled = savedAuto === "true";
+} catch (e) {}
+
+$("fbUrl").value = firebaseUrl;
+$("topic").value = topic;
+$("camHost").value = camHost;
+$("apiKey").value = apiKey;
+
+function setHero(kind, head, sub) {
+  $("hero").className = "hero " + kind;
+  $("headline").textContent = head;
+  $("sub").textContent = sub;
+}
+
+function logLocalEvent(message, isBad = true) {
+  const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  eventHistory.unshift({ time: timeStr, text: message, bad: isBad });
+  if (eventHistory.length > 30) eventHistory.pop();
+
+  const ul = $("log");
+  if (ul.firstChild && !ul.firstChild.querySelector("time")) ul.innerHTML = "";
+  const li = document.createElement("li");
+  if (isBad) li.className = "bad";
+  const t = document.createElement("span"); t.textContent = message;
+  const tm = document.createElement("time"); tm.textContent = timeStr;
+  li.append(t, tm);
+  ul.prepend(li);
+  while (ul.children.length > 30) ul.lastChild.remove();
+}
+
+function updateAutoScanUI() {
+  const btn = $("autoScanBtn");
+  btn.textContent = autoScanEnabled ? "Auto-Detect: ON (25s)" : "Auto-Detect: OFF";
+  btn.className = autoScanEnabled ? "main" : "";
+}
+
+function startAutoScanLoop() {
+  clearInterval(autoScanTimer);
+  if (!autoScanEnabled) return;
+  autoScanTimer = setInterval(() => {
+    if (camOnline && autoScanEnabled && !isScanningCam) {
+      runCameraVisionScan(true);
+    }
+  }, AUTO_SCAN_INTERVAL_MS);
+}
+
+function getCamBaseUrl() {
+  const raw = camHost.trim().replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return (raw.includes("trycloudflare.com") ? "https://" : "http://") + raw;
+}
+
+function loadCameraStream() {
+  camOnline = false;
+  $("camStatus").textContent = "Connecting…";
+  $("piCam").src = `${getCamBaseUrl()}/stream.mjpg?t=${Date.now()}`;
+}
+
+$("piCam").onload = () => {
+  const firstConnect = !camOnline;
+  camOnline = true;
+  $("camStatus").textContent = autoScanEnabled ? "Live • Auto-Detect ON" : "Live";
+  if (firstConnect && autoScanEnabled) {
+    setTimeout(() => runCameraVisionScan(true), 1500);
+    startAutoScanLoop();
+  }
+};
+
+$("piCam").onerror = () => {
+  camOnline = false;
+  $("camStatus").textContent = "Offline (check Pi / URL)";
+};
+
+$("autoScanBtn").onclick = () => {
+  autoScanEnabled = !autoScanEnabled;
+  try { localStorage.setItem("cam_auto_scan", String(autoScanEnabled)); } catch (e) {}
+  updateAutoScanUI();
+  $("camStatus").textContent = camOnline ? (autoScanEnabled ? "Live • Auto-Detect ON" : "Live") : "Offline (check Pi / URL)";
+  if (autoScanEnabled) {
+    if (camOnline) runCameraVisionScan(true);
+    startAutoScanLoop();
+  } else {
+    clearInterval(autoScanTimer);
+  }
+};
+
+$("refreshCamBtn").onclick = loadCameraStream;
+
+function renderAlerts(alertsObj) {
+  if (!alertsObj || typeof alertsObj !== "object") return;
+  const entries = Object.entries(alertsObj)
+    .map(([id, val]) => ({ id, ...val }))
+    .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+
+  for (const item of entries) {
+    if (seenAlerts.has(item.id)) continue;
+    seenAlerts.add(item.id);
+    const ts = item.ts || Math.floor(Date.now() / 1000);
+    const timeStr = new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    eventHistory.unshift({ time: timeStr, text: item.message, bad: true });
+    if (eventHistory.length > 30) eventHistory.pop();
+
+    const ul = $("log");
+    if (ul.firstChild && !ul.firstChild.querySelector("time")) ul.innerHTML = "";
+    const li = document.createElement("li");
+    li.className = "bad";
+    const t = document.createElement("span"); t.textContent = item.message;
+    const tm = document.createElement("time"); tm.textContent = timeStr;
+    li.append(t, tm);
+    ul.prepend(li);
+    while (ul.children.length > 30) ul.lastChild.remove();
+
+    const fresh = (Date.now() / 1000 - ts) < 30;
+    if (fresh) {
+      notify(item.message);
+      setAlarm(true, "Warning! " + item.message);
+    }
+  }
+}
+
+function beep() {
+  if (!audio) return;
+  if (audio.state === "suspended") audio.resume();
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = "square";
+  o.frequency.value = 880;
+  g.gain.value = 0.6;
+  o.connect(g);
+  g.connect(audio.destination);
+  o.start();
+  o.stop(audio.currentTime + 0.35);
+}
+
+function speak(text) {
+  if (!soundOn || muted || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.0;
+  u.pitch = 1.0;
+  window.speechSynthesis.speak(u);
+}
+
+function setAlarm(on, voiceMsg = "") {
+  if (on && !alarming) { muted = false; }
+  const wasAlarming = alarming;
+  alarming = on;
+  $("silence").hidden = !on;
+  clearInterval(beepTimer);
+  clearInterval(voiceTimer);
+  if (on && soundOn && !muted) {
+    beep();
+    beepTimer = setInterval(() => { if (!muted) beep(); }, 800);
+    if (voiceMsg && !wasAlarming) {
+      speak(voiceMsg);
+      voiceTimer = setInterval(() => { if (!muted) speak(voiceMsg); }, 10000);
+    }
+  } else if (!on && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function notify(text) {
+  if (soundOn && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification("Water Leak Monitor", { body: text }); } catch (e) {}
+  }
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+}
+
+function evaluateSystemAlert() {
+  const s = latestStatus;
+  const risk = s.risk != null ? s.risk : 0;
+  const isRedSensor = Boolean(s.water || s.state === "red" || risk >= 80);
+  const isYellow = !isRedSensor && !visionLeak && Boolean(
+    s.state === "yellow" ||
+    risk >= 50 ||
+    (s.temp != null && s.temp < 20) ||
+    (s.hum != null && (s.hum < 40 || s.hum > 70))
+  );
+
+  if (s.water) {
+    setHero("bad", "Water detected", "Check the pipe joint now. Alarm and voice alert active.");
+    setAlarm(true, "Warning! Water leak detected at the pipe joint. Shut off the main water valve.");
+    if (!autoSuggestedLeak) {
+      autoSuggestedLeak = true;
+      triggerAutoLeakAdvice();
+    }
+  } else if (visionLeak) {
+    setHero("bad", "Visual leak detected", "Camera AI detected wet ceiling stain, dampness, or water droplets.");
+    setAlarm(true, "Warning! Camera AI detected water leakage or dampness on the ceiling.");
+  } else if (isRedSensor) {
+    setHero("bad", "Leak warning (" + risk + "% risk)", "Sustained pipe vibration detected by AI.");
+    setAlarm(true, "Warning! Sustained pipe vibration detected. High risk of water leak.");
+  } else if (isYellow) {
+    setHero("warn", "Early alert", "Lab temperature/humidity out of range or minor pipe vibration detected.");
+    setAlarm(false);
+    autoSuggestedLeak = false;
+  } else {
+    setHero("", "No leak detected", "All sensors and camera vision are normal.");
+    setAlarm(false);
+    autoSuggestedLeak = false;
+  }
+}
+
+function onStatus(s) {
+  if (!s || typeof s !== "object") return;
+  lastTs = s.ts || Math.floor(Date.now() / 1000);
+  latestStatus = s;
+
+  $("temp").textContent = s.temp == null ? "–" : s.temp + " °C";
+  $("hum").textContent = s.hum == null ? "–" : s.hum + " %";
+  $("water").textContent = s.water ? "Wet" : "Dry";
+  $("water").className = s.water ? "bad" : "ok";
+  $("vib").textContent = s.vibration ? "Detected" : "None";
+  $("vib").className = s.vibration ? "bad" : "ok";
+
+  const risk = s.risk != null ? s.risk : 0;
+  $("risk").textContent = risk + " %";
+  $("risk").className = risk >= 80 ? "bad" : (risk >= 50 ? "warn" : "ok");
+
+  evaluateSystemAlert();
+}
+
+async function fetchFirebaseSnapshot() {
+  const base = firebaseUrl.replace(/\/+$/, "");
+  if (!base || base.includes("YOUR-PROJECT-ID")) return;
+  try {
+    const res = await fetch(`${base}/devices/${encodeURIComponent(topic)}.json`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data) {
+      if (!lastTs) setHero("wait", "Waiting for the Pi…", "Connected to Firebase. Waiting for first reading on ID " + topic + ".");
+      return;
+    }
+    if (data.status) onStatus(data.status);
+    if (data.alerts) renderAlerts(data.alerts);
+  } catch (e) {}
+}
+
+function connect() {
+  if (source) source.close();
+  clearInterval(pollTimer);
+
+  const base = firebaseUrl.replace(/\/+$/, "");
+  if (!base || base.includes("YOUR-PROJECT-ID")) {
+    setHero("wait", "Setup required", "Open 'Firebase, Camera & Gemini API Settings' below and paste your Firebase Database URL.");
+    return;
+  }
+
+  fetchFirebaseSnapshot();
+  pollTimer = setInterval(fetchFirebaseSnapshot, 2500);
+
+  try {
+    source = new EventSource(`${base}/devices/${encodeURIComponent(topic)}/status.json`);
+    source.addEventListener("put", e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.path === "/" && msg.data) onStatus(msg.data);
+      } catch (x) {}
+    });
+    source.addEventListener("patch", e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.data) onStatus({ ...latestStatus, ...msg.data });
+      } catch (x) {}
+    });
+  } catch (e) {}
+}
+
+function getSystemInstruction() {
+  return `You are a helpful, practical AI Smart Home, Plumbing & IoT Assistant built into a Raspberry Pi Water Leakage Monitoring app.
+Live sensor readings right now:
+- Water sensor: ${latestStatus.water ? "WET (Water leak detected!)" : "DRY"}
+- SW-420 vibration sensor: ${latestStatus.vibration ? "VIBRATION DETECTED" : "NONE"}
+- AI vibration leak risk score: ${latestStatus.risk ?? 0}%
+- Camera Gemini Vision status: ${visionLeak ? "WET / DAMP LEAK DETECTED ON CAMERA" : "DRY / NORMAL"}
+- Temperature: ${latestStatus.temp ?? "not yet read"} °C
+- Humidity: ${latestStatus.hum ?? "not yet read"} %
+- Overall alert state: ${latestStatus.state ?? "unknown"}
+
+Guidelines:
+1. If Water is WET or Camera Vision detects a leak, prioritize clear, numbered emergency actions (shutting off main valve, checking nearby electrical outlets, containing water, inspecting joints).
+2. You can also answer ANY other question the user asks—whether about home plumbing repairs, dampness/mold, Raspberry Pi/sensor troubleshooting, or general questions.
+3. Keep answers clear, concise, and easy to read on a phone screen (no markdown asterisks ** or ### headers).`;
+}
+
+async function callGemini(contentsPayload, systemText = "") {
+  if (!apiKey) {
+    throw new Error("Please open 'Firebase, Camera & Gemini API Settings' below and save your Gemini API Key first.");
+  }
+
+  let lastError = "All Gemini models are currently busy. Please try again in a few seconds.";
+
+  for (const model of GEMINI_MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const body = { contents: contentsPayload };
+    if (systemText) {
+      body.system_instruction = { parts: [{ text: systemText }] };
+    }
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) return text.replace(/\*\*/g, "");
+      } else {
+        lastError = data.error?.message || `HTTP ${res.status}`;
+        if ([404, 429, 500, 503].includes(res.status) || /high demand|overloaded|quota/i.test(lastError)) {
+          continue;
+        }
+        throw new Error(lastError);
+      }
+    } catch (err) {
+      if (err.message && !/fetch|network/i.test(err.message) && !/high demand|overloaded|quota|429|503|404/i.test(err.message)) {
+        throw err;
+      }
+      lastError = err.message;
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function runCameraVisionScan(isAuto = false) {
+  if (isScanningCam) return;
+  const out = $("camAiOut");
+
+  if (!apiKey) {
+    out.className = "ai-out";
+    out.textContent = "Add your Gemini API Key in Settings below to enable automatic ceiling & pipe leak detection.";
+    return;
+  }
+
+  isScanningCam = true;
+  $("scanCamBtn").disabled = true;
+  $("camStatus").textContent = "Scanning frame…";
+
+  try {
+    const snapRes = await fetch(`${getCamBaseUrl()}/snapshot.jpg`, { cache: "no-store" });
+    if (!snapRes.ok) throw new Error("Could not grab snapshot from Raspberry Pi camera.");
+
+    const blob = await snapRes.blob();
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+    const prompt = "Inspect this CCTV camera image of a ceiling, wall, or water pipe. Check carefully for wet ceiling patches, dark damp water stains, bubbling/peeling paint, condensation, or active water droplets. Reply ONLY in valid JSON with no markdown: {\"wet_detected\": true or false, \"status\": \"WET / LEAK DETECTED\" or \"DRY / NORMAL\", \"finding\": \"1-2 short sentences describing what is visible\", \"action\": \"1 short recommended action\"}";
+
+    const rawReply = await callGemini([{
+      role: "user",
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: "image/jpeg", data: base64Data } }
+      ]
+    }]);
+
+    const cleaned = rawReply.replace(/```json|```/gi, "").trim();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch (e) {
+      const isWetFallback = /WET|DAMP DETECTED|LEAK DETECTED/i.test(cleaned) && !/DRY \/ NORMAL/i.test(cleaned);
+      parsed = { wet_detected: isWetFallback, status: isWetFallback ? "WET / LEAK DETECTED" : "DRY / NORMAL", finding: cleaned, action: "" };
+    }
+
+    const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const modeTag = isAuto ? "Auto-Scan" : "Manual Scan";
+    visionLeak = Boolean(parsed.wet_detected);
+
+    out.className = "ai-out " + (visionLeak ? "bad" : "ok");
+    out.textContent = `[${modeTag} at ${timeStr}] ${parsed.status}\n${parsed.finding}${parsed.action ? "\nAction: " + parsed.action : ""}`;
+
+    if (visionLeak && !visionAlertLogged) {
+      visionAlertLogged = true;
+      logLocalEvent("Camera AI: " + parsed.finding, true);
+      notify("Camera AI detected ceiling/pipe dampness!");
+    } else if (!visionLeak) {
+      visionAlertLogged = false;
+    }
+
+    evaluateSystemAlert();
+  } catch (err) {
+    out.className = "ai-out";
+    out.textContent = "Camera AI Scan Error: " + err.message;
+  } finally {
+    isScanningCam = false;
+    $("scanCamBtn").disabled = false;
+    $("camStatus").textContent = camOnline ? (autoScanEnabled ? "Live • Auto-Detect ON" : "Live") : "Offline (check Pi / URL)";
+  }
+}
+
+$("scanCamBtn").onclick = () => runCameraVisionScan(false);
+
+function appendChatBubble(role, text, isAuto = false) {
+  const box = $("chatBox");
+  const div = document.createElement("div");
+  div.className = "msg " + (role === "user" ? "user" : "ai") + (isAuto ? " auto" : "");
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+async function triggerAutoLeakAdvice() {
+  $("aiPanel").open = true;
+  if (!apiKey) {
+    appendChatBubble("ai", "WATER LEAK DETECTED!\n1. Turn off the main water valve immediately.\n2. Keep away from wet electrical sockets/appliances.\n3. Place a bucket or towel under the leaking pipe joint.\n\n(Add your Gemini API key in Settings below for custom AI diagnostics.)", true);
+    return;
+  }
+
+  const thinking = appendChatBubble("ai", "Water leak detected! Generating immediate action plan...", true);
+  const prompt = "Water has just been detected by my sensor! Give me a short, urgent 4-step action checklist for what I should do right now based on my current sensor readings.";
+
+  try {
+    const reply = await callGemini([{ role: "user", parts: [{ text: prompt }] }], getSystemInstruction());
+    thinking.textContent = "WATER LEAK ACTION PLAN:\n" + reply;
+    chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+    chatHistory.push({ role: "model", parts: [{ text: reply }] });
+  } catch (err) {
+    thinking.textContent = "WATER LEAK DETECTED! Shut off the main water valve and check nearby electrical outlets immediately. (AI error: " + err.message + ")";
+  }
+}
+
+async function askAssistant(question) {
+  const q = question.trim();
+  if (!q) return;
+  $("aiPrompt").value = "";
+  appendChatBubble("user", q);
+  const thinking = appendChatBubble("ai", "Thinking...");
+  $("askBtn").disabled = true;
+
+  chatHistory.push({ role: "user", parts: [{ text: q }] });
+  if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
+
+  try {
+    const reply = await callGemini(chatHistory, getSystemInstruction());
+    thinking.textContent = reply;
+    chatHistory.push({ role: "model", parts: [{ text: reply }] });
+  } catch (err) {
+    chatHistory.pop();
+    thinking.textContent = "Error: " + err.message;
+  } finally {
+    $("askBtn").disabled = false;
+  }
+}
+
+$("askBtn").onclick = () => askAssistant($("aiPrompt").value);
+$("aiPrompt").addEventListener("keydown", e => {
+  if (e.key === "Enter") askAssistant($("aiPrompt").value);
+});
+
+$("clearChat").onclick = () => {
+  chatHistory = [];
+  $("chatBox").innerHTML = "";
+};
+
+document.querySelectorAll(".chip").forEach(btn => {
+  btn.onclick = () => askAssistant(btn.dataset.q);
+});
+
+$("reportBtn").onclick = async () => {
+  const box = $("reportBox");
+  const out = $("reportText");
+  box.hidden = false;
+  out.textContent = "Generating incident summary with Gemini...";
+  $("reportBtn").disabled = true;
+
+  const logsText = eventHistory.length
+    ? eventHistory.map(e => `- [${e.time}] ${e.text}`).join("\n")
+    : "- No alert events recorded during this session.";
+
+  const prompt = `Generate a clean, structured Water Leakage Monitoring Incident Report for an engineering project demonstration (EEE630).
+Current readings: Temp=${latestStatus.temp ?? "N/A"}°C, Humidity=${latestStatus.hum ?? "N/A"}%, Water=${latestStatus.water ? "WET" : "DRY"}, Vibration=${latestStatus.vibration ? "ACTIVE" : "NONE"}, AI Leak Risk=${latestStatus.risk ?? 0}%, Camera Vision=${visionLeak ? "WET / LEAK DETECTED" : "DRY / NORMAL"}.
+Timestamped Event Log:
+${logsText}
+
+Format with plain-text numbered sections (no markdown symbols):
+1. Current System Status
+2. Timeline Summary
+3. Probable Root Cause
+4. Recommended Action`;
+
+  try {
+    out.textContent = await callGemini([{ role: "user", parts: [{ text: prompt }] }]);
+  } catch (err) {
+    out.textContent = "Error: " + err.message;
+  } finally {
+    $("reportBtn").disabled = false;
+  }
+};
+
+$("copyReport").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("reportText").textContent);
+    $("copyReport").textContent = "Copied!";
+    setTimeout(() => { $("copyReport").textContent = "Copy Report"; }, 2000);
+  } catch (e) {}
+};
+
+$("save").onclick = () => {
+  const enteredFb = $("fbUrl").value.trim().replace(/\/+$/, "");
+  firebaseUrl = enteredFb || DEFAULT_FIREBASE_URL;
+  topic = $("topic").value.trim() || "140165";
+  camHost = $("camHost").value.trim() || "172.20.10.6:8080";
+  apiKey = $("apiKey").value.trim();
+  try {
+    if (enteredFb) localStorage.setItem("firebase_url", enteredFb);
+    localStorage.setItem("topic", topic);
+    localStorage.setItem("cam_host", camHost);
+    localStorage.setItem("gemini_key", apiKey);
+  } catch (e) {}
+  lastTs = 0;
+  seenAlerts.clear();
+  setHero("wait", "Connecting…", "Connecting to Firebase Realtime Database…");
+  connect();
+  loadCameraStream();
+};
+
+$("enable").onclick = async () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  await audio.resume();
+  soundOn = true;
+  muted = false;
+  beep();
+  speak("Alerts and voice warnings are now active.");
+  if ("Notification" in window && Notification.permission === "default") {
+    await Notification.requestPermission();
+  }
+  $("enable").textContent = "Alerts are on";
+  $("enable").disabled = true;
+  $("test").hidden = false;
+  if (alarming) setAlarm(true, "Warning! Active leak alarm.");
+};
+
+$("test").onclick = () => {
+  beep();
+  speak("Test alert. Water leak voice warning is working.");
+};
+
+$("silence").onclick = () => {
+  muted = true;
+  clearInterval(beepTimer);
+  clearInterval(voiceTimer);
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+};
+
+setInterval(() => {
+  if (!lastTs) return;
+  const age = Math.floor(Date.now() / 1000 - lastTs);
+  $("age").textContent = "Last reading " + (age < 90 ? "just now" : Math.round(age / 60) + " min ago") + ". Keep this page open to hear the alarm.";
+  if (age > OFFLINE_AFTER) setHero("wait", "Pi is offline", "No reading for over " + Math.round(OFFLINE_AFTER / 60) + " minutes.");
+}, 15000);
+
+updateAutoScanUI();
+connect();
+loadCameraStream();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+</script>
+</body>
+</html>
