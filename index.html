@@ -146,8 +146,8 @@ li.bad{color:var(--bad);font-weight:600}
       <input id="fbUrl" placeholder="https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app" autocomplete="off" spellcheck="false">
       <label for="topic">Device ID (same as TOPIC in leak_cctv_system.py)</label>
       <input id="topic" autocomplete="off" spellcheck="false">
-      <label for="camHost">Raspberry Pi Camera IP:Port</label>
-      <input id="camHost" placeholder="172.20.10.6:8080" autocomplete="off" spellcheck="false">
+      <label for="camHost">Raspberry Pi Camera URL or IP:Port</label>
+      <input id="camHost" placeholder="https://xxxx.trycloudflare.com or 172.20.10.6:8080" autocomplete="off" spellcheck="false">
       <label for="apiKey">Gemini API Key (stored only on this device)</label>
       <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key..." autocomplete="off">
       <div style="margin-top:12px"><button class="main" id="save" type="button">Save Settings</button></div>
@@ -197,10 +197,15 @@ function setHero(kind, head, sub) {
   $("sub").textContent = sub;
 }
 
+function getCamBaseUrl() {
+  const raw = camHost.trim().replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return (raw.includes("trycloudflare.com") ? "https://" : "http://") + raw;
+}
+
 function loadCameraStream() {
-  const host = camHost.replace(/^https?:\/\//, "").replace(/\/+$/, "");
   $("camStatus").textContent = "Connecting…";
-  $("piCam").src = `http://${host}/stream.mjpg?t=${Date.now()}`;
+  $("piCam").src = `${getCamBaseUrl()}/stream.mjpg?t=${Date.now()}`;
 }
 
 $("piCam").onload = () => {
@@ -208,7 +213,7 @@ $("piCam").onload = () => {
 };
 
 $("piCam").onerror = () => {
-  $("camStatus").textContent = "Offline (check Pi / Wi-Fi)";
+  $("camStatus").textContent = "Offline (check Pi / URL)";
 };
 
 $("refreshCamBtn").onclick = loadCameraStream;
@@ -451,8 +456,7 @@ $("scanCamBtn").onclick = async () => {
   $("scanCamBtn").disabled = true;
 
   try {
-    const host = camHost.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-    const snapRes = await fetch(`http://${host}/snapshot.jpg`, { cache: "no-store" });
+    const snapRes = await fetch(`${getCamBaseUrl()}/snapshot.jpg`, { cache: "no-store" });
     if (!snapRes.ok) throw new Error("Could not grab snapshot from Raspberry Pi camera.");
 
     const blob = await snapRes.blob();
