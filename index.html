@@ -760,14 +760,16 @@
         ? `Live Sensor Telemetry — State: ${latestTelemetry.state}, Water Sensor: ${latestTelemetry.water ? "WET" : "DRY"}, SW-420 Vibration: ${latestTelemetry.vibration ? "ACTIVE" : "NONE"}, Vibration AI Risk: ${latestTelemetry.risk}%, Temp: ${latestTelemetry.temp ?? "N/A"}°C, Humidity: ${latestTelemetry.hum ?? "N/A"}%.`
         : "Live Sensor Telemetry: No active reading yet.";
 
-      const apiKey = (settings.geminiKey || "").trim();
-      if (!apiKey) {
+      const rawKey = (settings.geminiKey || "").trim();
+      if (!rawKey) {
         return `[Offline Assistant — Paste your Gemini API Key in Settings below for custom AI answers]\n\n${telemetryContext}\n\nRecommended Actions:\n1. Shut off the nearest isolation valve if water contact or high pipe vibration persists.\n2. Keep electrical power supplies and the Raspberry Pi enclosure dry.\n3. Inspect pipe joints and check the live CCTV feed above for visible dripping.`;
       }
 
-      if (!apiKey.startsWith("AIza")) {
-        throw new Error("Invalid Gemini API Key format. Paste only the key starting with 'AIza...' in Settings.");
+      const keyMatch = rawKey.match(/AIza[0-9A-Za-z_-]{20,}/);
+      if (!keyMatch) {
+        throw new Error("No valid Google API key ('AIza...') found. Open Settings, clear the box, and paste your key from Google AI Studio.");
       }
+      const apiKey = keyMatch[0];
 
       const fullPrompt = `You are an embedded IoT & plumbing safety assistant for a Raspberry Pi Smart Water Leakage Monitoring System.\n${telemetryContext}\n\nUser request: ${promptText}\n\nProvide a clear, practical, concise response.`;
 
@@ -812,6 +814,9 @@
         const detail = errData?.error?.message || `HTTP ${res.status}`;
         lastErr = `${detail} (${res.status})`;
 
+        if (res.status === 400 || res.status === 403) {
+          throw new Error(`API key rejected (${detail}). Your old key may be expired or revoked—create a new key at aistudio.google.com/apikey.`);
+        }
         if (res.status !== 404) {
           throw new Error(lastErr);
         }
@@ -829,7 +834,7 @@
       try {
         out.textContent = await callGemini(q);
       } catch (err) {
-        out.textContent = `Error: ${err.message}. Check your Gemini API key in Settings.`;
+        out.textContent = `Error: ${err.message}`;
       }
     }
 
@@ -923,7 +928,9 @@
       settings.firebaseUrl = document.getElementById("cfgFirebase").value.trim();
       settings.topic = document.getElementById("cfgTopic").value.trim() || DEFAULT_TOPIC;
       settings.localCamUrl = document.getElementById("cfgLocalCam").value.trim() || DEFAULT_LOCAL_CAM;
-      settings.geminiKey = document.getElementById("cfgGemini").value.trim();
+      const cleanedKey = (document.getElementById("cfgGemini").value.trim().match(/AIza[0-9A-Za-z_-]{20,}/) || [document.getElementById("cfgGemini").value.trim()])[0];
+      settings.geminiKey = cleanedKey;
+      document.getElementById("cfgGemini").value = cleanedKey;
 
       localStorage.setItem("sw_firebase_url", settings.firebaseUrl);
       localStorage.setItem("sw_topic", settings.topic);
