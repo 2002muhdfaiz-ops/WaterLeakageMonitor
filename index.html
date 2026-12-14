@@ -760,28 +760,64 @@
         ? `Live Sensor Telemetry — State: ${latestTelemetry.state}, Water Sensor: ${latestTelemetry.water ? "WET" : "DRY"}, SW-420 Vibration: ${latestTelemetry.vibration ? "ACTIVE" : "NONE"}, Vibration AI Risk: ${latestTelemetry.risk}%, Temp: ${latestTelemetry.temp ?? "N/A"}°C, Humidity: ${latestTelemetry.hum ?? "N/A"}%.`
         : "Live Sensor Telemetry: No active reading yet.";
 
-      if (!settings.geminiKey) {
+      const apiKey = (settings.geminiKey || "").trim();
+      if (!apiKey) {
         return `[Offline Assistant — Paste your Gemini API Key in Settings below for custom AI answers]\n\n${telemetryContext}\n\nRecommended Actions:\n1. Shut off the nearest isolation valve if water contact or high pipe vibration persists.\n2. Keep electrical power supplies and the Raspberry Pi enclosure dry.\n3. Inspect pipe joints and check the live CCTV feed above for visible dripping.`;
       }
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: `You are an embedded IoT & plumbing safety assistant for a Raspberry Pi Smart Water Leakage Monitoring System.\n${telemetryContext}\n\nUser request: ${promptText}\n\nProvide a clear, practical, concise response.`
-            }]
-          }]
-        })
-      });
-
-      if (!res.ok) {
-        throw new Error(`Gemini API error (${res.status})`);
+      if (!apiKey.startsWith("AIza")) {
+        throw new Error("Invalid Gemini API Key format. Paste only the key starting with 'AIza...' in Settings.");
       }
-      const json = await res.json();
-      return json?.candidates?.[0]?.content?.parts?.[0]?.text || "No response returned.";
+
+      const fullPrompt = `You are an embedded IoT & plumbing safety assistant for a Raspberry Pi Smart Water Leakage Monitoring System.\n${telemetryContext}\n\nUser request: ${promptText}\n\nProvide a clear, practical, concise response.`;
+
+      const candidateModels = [
+        "gemini-flash-latest",
+        "gemini-2.5-flash",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash-lite"
+      ];
+
+      try {
+        const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          const available = (listData.models || [])
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+            .map(m => m.name.replace(/^models\//, ""));
+          const preferred = available.filter(name => name.includes("flash"));
+          for (const m of [...preferred, ...available]) {
+            if (!candidateModels.includes(m)) candidateModels.unshift(m);
+          }
+        }
+      } catch (e) {}
+
+      let lastErr = "No compatible Gemini model found.";
+      for (const model of candidateModels) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: fullPrompt }] }]
+          })
+        });
+
+        if (res.ok) {
+          const json = await res.json();
+          return json?.candidates?.[0]?.content?.parts?.[0]?.text || "No response returned.";
+        }
+
+        const errData = await res.json().catch(() => ({}));
+        const detail = errData?.error?.message || `HTTP ${res.status}`;
+        lastErr = `${detail} (${res.status})`;
+
+        if (res.status !== 404) {
+          throw new Error(lastErr);
+        }
+      }
+
+      throw new Error(lastErr);
     }
 
     async function askAssistant(question) {
