@@ -51,6 +51,10 @@ input{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--l
 .cam-wrap img{width:100%;height:100%;object-fit:contain;display:none}
 .cam-badge{position:absolute;top:10px;left:10px;background:var(--card);border:1px solid var(--line);color:var(--ok);font-size:12px;font-weight:700;padding:3px 9px;border-radius:20px}
 .cam-wait{color:var(--mute);font-size:14px;padding:16px;text-align:center}
+.vision-bar{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+.vision-bar b.ok{color:var(--ok)}
+.vision-bar b.warn{color:var(--warn)}
+.vision-bar b.bad{color:var(--bad)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 10px}
 .chip{font-size:13px;padding:6px 10px;border-radius:20px;background:var(--bg);border:1px solid var(--line);font-weight:500}
 .chat-box{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
@@ -94,7 +98,7 @@ li.bad{color:var(--bad);font-weight:600}
     <button id="silence" hidden>Silence alarm</button>
   </div>
 
-  <!-- Live CCTV Monitor (Normal Smooth Stream) -->
+  <!-- Live CCTV Monitor + Ceiling Vision AI -->
   <details class="panel" id="camPanel" open>
     <summary>
       <span>Live CCTV Monitor</span>
@@ -108,6 +112,10 @@ li.bad{color:var(--bad);font-weight:600}
       <span class="cam-badge" id="camBadge">&#9679; LIVE STREAM</span>
       <img id="camImg" alt="Live CCTV Stream">
       <div class="cam-wait" id="camWait">Waiting for Raspberry Pi camera stream…</div>
+    </div>
+    <div class="vision-bar">
+      <span>Ceiling Vision AI</span>
+      <b id="visionStatus" class="ok">Normal dry ceiling (0%)</b>
     </div>
   </details>
 
@@ -181,7 +189,7 @@ let firebaseUrl = DEFAULT_FIREBASE_URL, topic = "140165", localCamUrl = DEFAULT_
 let source = null, pollTimer = null, camTimer = null, lastTs = 0;
 let camMode = "cloud";
 let soundOn = false, muted = false, audio = null, beepTimer = null, voiceTimer = null, alarming = false;
-let latestStatus = { temp: null, hum: null, water: false, vibration: false, risk: 0, state: "green" };
+let latestStatus = { temp: null, hum: null, water: false, vibration: false, risk: 0, vision_wet: false, vision_prob: 0, vision_finding: "Normal dry ceiling (0%)", state: "green" };
 let eventHistory = [];
 let chatHistory = [];
 let autoSuggestedLeak = false;
@@ -353,10 +361,16 @@ function onStatus(s) {
   $("risk").textContent = risk + " %";
   $("risk").className = risk >= 80 ? "bad" : (risk >= 50 ? "warn" : "ok");
 
-  const isRed = Boolean(s.water || s.state === "red" || risk >= 80);
+  const visProb = s.vision_prob != null ? s.vision_prob : 0;
+  const visEl = $("visionStatus");
+  visEl.textContent = s.vision_finding || (visProb >= 60 ? `Wet ceiling stain (${visProb}%)` : `Normal dry ceiling (${visProb}%)`);
+  visEl.className = visProb >= 85 ? "bad" : (visProb >= 60 ? "warn" : "ok");
+
+  const isRed = Boolean(s.water || s.state === "red" || risk >= 80 || visProb >= 85);
   const isYellow = !isRed && Boolean(
     s.state === "yellow" ||
     risk >= 50 ||
+    visProb >= 60 ||
     (s.temp != null && s.temp < 20) ||
     (s.hum != null && (s.hum < 40 || s.hum > 70))
   );
@@ -368,11 +382,14 @@ function onStatus(s) {
       autoSuggestedLeak = true;
       triggerAutoLeakAdvice();
     }
+  } else if (visProb >= 85) {
+    setHero("bad", "Wet ceiling detected (" + visProb + "%)", "Camera AI detected water staining or moisture on the ceiling.");
+    setAlarm(true, "Warning! Wet ceiling stain detected by camera.");
   } else if (isRed) {
     setHero("bad", "Leak warning (" + risk + "% risk)", "Sustained pipe vibration detected by AI.");
     setAlarm(true, "Warning! Sustained pipe vibration detected. High risk of water leak.");
   } else if (isYellow) {
-    setHero("warn", "Early alert", "Lab temperature/humidity out of range or minor pipe vibration detected.");
+    setHero("warn", "Early alert", visProb >= 60 ? "Possible ceiling dampness detected by camera AI." : "Lab temperature/humidity out of range or minor pipe vibration detected.");
     setAlarm(false);
     autoSuggestedLeak = false;
   } else {
@@ -437,12 +454,13 @@ Live sensor readings right now:
 - Water sensor: ${latestStatus.water ? "WET (Water leak detected!)" : "DRY"}
 - SW-420 vibration sensor: ${latestStatus.vibration ? "VIBRATION DETECTED" : "NONE"}
 - AI vibration leak risk score: ${latestStatus.risk ?? 0}%
+- Ceiling Camera Vision AI: ${latestStatus.vision_finding ?? "Normal dry ceiling"} (${latestStatus.vision_prob ?? 0}%)
 - Temperature: ${latestStatus.temp ?? "not yet read"} °C
 - Humidity: ${latestStatus.hum ?? "not yet read"} %
 - Overall alert state: ${latestStatus.state ?? "unknown"}
 
 Guidelines:
-1. If Water is WET or a leak is active, prioritize clear, numbered emergency actions (shutting off main valve, checking nearby electrical outlets, containing water, inspecting joints).
+1. If Water is WET, Ceiling Vision AI detects wet staining, or a leak is active, prioritize clear, numbered emergency actions (shutting off main valve, checking nearby electrical outlets, containing water, inspecting ceiling/pipe joints).
 2. You can also answer ANY other question the user asks—whether about home plumbing repairs, dampness/mold, Raspberry Pi/sensor troubleshooting, or general questions.
 3. Keep answers clear, concise, and easy to read on a phone screen (no markdown asterisks ** or ### headers).`;
 }
@@ -594,7 +612,7 @@ $("reportBtn").onclick = async () => {
     : "- No alert events recorded during this session.";
 
   const prompt = `Generate a clean, structured Water Leakage Monitoring Incident Report for an engineering project demonstration (EEE630).
-Current readings: Temp=${latestStatus.temp ?? "N/A"}°C, Humidity=${latestStatus.hum ?? "N/A"}%, Water=${latestStatus.water ? "WET" : "DRY"}, Vibration=${latestStatus.vibration ? "ACTIVE" : "NONE"}, AI Leak Risk=${latestStatus.risk ?? 0}%.
+Current readings: Temp=${latestStatus.temp ?? "N/A"}°C, Humidity=${latestStatus.hum ?? "N/A"}%, Water=${latestStatus.water ? "WET" : "DRY"}, Vibration=${latestStatus.vibration ? "ACTIVE" : "NONE"}, Vibration AI Risk=${latestStatus.risk ?? 0}%, Ceiling Vision AI=${latestStatus.vision_finding ?? "Normal"} (${latestStatus.vision_prob ?? 0}%).
 Timestamped Event Log:
 ${logsText}
 
