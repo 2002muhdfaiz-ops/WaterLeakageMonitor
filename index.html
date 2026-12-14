@@ -145,7 +145,7 @@ li.bad{color:var(--bad);font-weight:600}
     <div class="ai-out" id="reportText" style="margin-top:0"></div>
   </div>
 
-  <details class="panel">
+  <details class="panel" id="settingsPanel">
     <summary><span>Firebase &amp; Gemini API Settings</span><span class="note">Configure</span></summary>
     <div class="setup">
       <label for="fbUrl">Firebase Realtime Database URL</label>
@@ -154,8 +154,8 @@ li.bad{color:var(--bad);font-weight:600}
       <input id="topic" autocomplete="off" spellcheck="false">
       <label for="camUrl">Local Raspberry Pi CCTV Stream URL (25 FPS)</label>
       <input id="camUrl" placeholder="http://172.20.10.6:8080/stream.mjpg" autocomplete="off" spellcheck="false">
-      <label for="apiKey">Gemini API Key (stored only on this phone)</label>
-      <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key (AIza...)" autocomplete="off">
+      <label for="apiKey">Gemini API Key (stored only on this device)</label>
+      <input id="apiKey" type="password" placeholder="Paste your Google AI Studio key (AQ.... or AIza...)" autocomplete="off">
       <div style="margin-top:12px"><button class="main" id="save" type="button">Save Settings</button></div>
     </div>
   </details>
@@ -469,9 +469,6 @@ async function callGemini(contentsPayload, systemText = "") {
   if (!key) {
     throw new Error("Please open 'Firebase & Gemini API Settings' below and save your Gemini API Key first.");
   }
-  if (!key.startsWith("AIza")) {
-    throw new Error("Invalid Gemini API Key format. Open Settings, clear the key field, and paste your Google AI Studio key starting with AIza...");
-  }
 
   const models = await getCandidateModels(key);
   let lastError = "All Gemini models are currently busy. Please try again in a few seconds.";
@@ -640,6 +637,7 @@ $("save").onclick = () => {
     localStorage.setItem("local_cam_url", localCamUrl);
     localStorage.setItem("gemini_key", apiKey);
   } catch (e) {}
+  $("settingsPanel").open = false;
   lastTs = 0;
   seenAlerts.clear();
   setHero("wait", "Connecting…", "Connecting to Firebase Realtime Database…");
