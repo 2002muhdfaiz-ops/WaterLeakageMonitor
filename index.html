@@ -417,3 +417,493 @@
       font-size: 0.8rem;
       color: var(--muted);
       margin-bottom: 5px;
+    }
+
+    .field input {
+      width: 100%;
+      background: #0d1a1e;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      color: var(--text);
+      font-size: 0.86rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="app-title">Smart water leakage monitoring system</div>
+    <div id="connStatus" class="conn-status">Connecting...</div>
+  </div>
+
+  <!-- Hero Status Card -->
+  <div id="heroCard" class="hero-card">
+    <div id="heroTitle" class="hero-title">Setup required</div>
+    <div id="heroSub" class="hero-sub">Open 'Firebase &amp; Gemini API Settings' below and paste your Firebase Database URL.</div>
+  </div>
+
+  <!-- Sensor Cards -->
+  <div class="sensor-grid">
+    <div class="sensor-card">
+      <div class="sensor-label">Temperature</div>
+      <div id="tempVal" class="sensor-value">—</div>
+    </div>
+    <div class="sensor-card">
+      <div class="sensor-label">Humidity</div>
+      <div id="humVal" class="sensor-value">—</div>
+    </div>
+    <div class="sensor-card">
+      <div class="sensor-label">Water</div>
+      <div id="waterVal" class="sensor-value">—</div>
+    </div>
+    <div class="sensor-card">
+      <div class="sensor-label">Vibration</div>
+      <div id="vibVal" class="sensor-value">—</div>
+    </div>
+    <div class="sensor-card full">
+      <div class="sensor-label">AI Leak Risk (SW-420 Pattern)</div>
+      <div id="riskVal" class="sensor-value">—</div>
+      <div id="riskSub" class="sensor-sub"></div>
+    </div>
+  </div>
+
+  <!-- Alerts Control -->
+  <div class="alert-row">
+    <button id="alertsToggleBtn" class="btn-cyan" type="button">Turn on alerts</button>
+    <button id="silenceBtn" class="btn-outline" type="button" style="display:none;">Silence alarm</button>
+  </div>
+
+  <!-- Live CCTV Monitor (Normal Smooth Stream) -->
+  <div class="panel-card">
+    <div class="panel-header">
+      <div class="panel-title">Live CCTV Monitor (640×480)</div>
+      <div class="cam-actions">
+        <button id="btnCloudCam" class="btn-outline active" type="button">Cloud Stream</button>
+        <button id="btnLocalCam" class="btn-outline" type="button">Local 25 FPS</button>
+        <button id="btnSnapCam" class="btn-outline" type="button">Snapshot</button>
+      </div>
+    </div>
+    <div class="cam-box">
+      <span id="camTag" class="cam-tag">&#9679; LIVE STREAM</span>
+      <img id="cctvImg" alt="Live CCTV Feed" />
+      <div id="camEmpty" class="cam-empty">Waiting for Raspberry Pi camera feed...</div>
+    </div>
+  </div>
+
+  <!-- AI Leak & Problem Assistant -->
+  <div class="panel-card">
+    <div class="panel-header">
+      <div class="panel-title">AI Leak &amp; Problem Assistant</div>
+      <button id="clearAiBtn" class="btn-outline" type="button">Clear</button>
+    </div>
+
+    <div class="chip-row">
+      <button class="chip" type="button" data-q="What immediate steps should I take if a water leak is detected?">What to do for leak</button>
+      <button class="chip" type="button" data-q="Give me an electrical and structural safety check checklist for a water leak.">Safety check</button>
+      <button class="chip" type="button" data-q="How do I apply a temporary pipe fix while waiting for a plumber?">Temporary pipe fix</button>
+      <button class="chip" type="button" data-q="Help me troubleshoot my DHT11, water sensor, SW-420 vibration sensor, or Raspberry Pi camera.">Troubleshoot sensors</button>
+    </div>
+
+    <div class="ask-row">
+      <input id="aiInput" class="ask-input" type="text" placeholder="Ask about leaks, repairs, or any problem..." />
+      <button id="askAiBtn" class="btn-cyan" type="button">Ask</button>
+    </div>
+
+    <div id="aiOutput" class="ai-output"></div>
+  </div>
+
+  <!-- Recent Events & AI Report -->
+  <div class="events-section">
+    <div class="events-header">
+      <div class="panel-title">Recent events</div>
+      <button id="genReportBtn" class="btn-outline" type="button">Generate Report</button>
+    </div>
+
+    <ul id="eventList" class="event-list">
+      <li class="event-empty">No events yet</li>
+    </ul>
+
+    <div id="reportBox" class="report-box"></div>
+  </div>
+
+  <!-- Firebase & Gemini API Settings -->
+  <details id="settingsDetails" class="settings-card">
+    <summary>
+      <span>Firebase &amp; Gemini API Settings</span>
+      <span class="cfg-link">Configure</span>
+    </summary>
+    <div class="settings-body">
+      <div class="field">
+        <label for="cfgFirebase">Firebase Database URL</label>
+        <input id="cfgFirebase" type="text" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+      </div>
+      <div class="field">
+        <label for="cfgTopic">Device ID / Topic</label>
+        <input id="cfgTopic" type="text" placeholder="140165" />
+      </div>
+      <div class="field">
+        <label for="cfgLocalCam">Local Raspberry Pi CCTV Stream URL (25 FPS)</label>
+        <input id="cfgLocalCam" type="text" placeholder="http://172.20.10.6:8080/stream.mjpg" />
+      </div>
+      <div class="field">
+        <label for="cfgGemini">Gemini API Key (for AI Assistant &amp; Report Generation)</label>
+        <input id="cfgGemini" type="password" placeholder="AIzaSy..." />
+      </div>
+      <div>
+        <button id="saveSettingsBtn" class="btn-cyan" type="button">Save Settings</button>
+      </div>
+    </div>
+  </details>
+
+  <script>
+    const DEFAULT_FIREBASE = "https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const DEFAULT_TOPIC = "140165";
+    const DEFAULT_LOCAL_CAM = "http://172.20.10.6:8080/stream.mjpg";
+
+    let settings = {
+      firebaseUrl: localStorage.getItem("sw_firebase_url") ?? DEFAULT_FIREBASE,
+      topic: localStorage.getItem("sw_topic") || DEFAULT_TOPIC,
+      localCamUrl: localStorage.getItem("sw_local_cam") || DEFAULT_LOCAL_CAM,
+      geminiKey: localStorage.getItem("sw_gemini_key") || ""
+    };
+
+    document.getElementById("cfgFirebase").value = settings.firebaseUrl;
+    document.getElementById("cfgTopic").value = settings.topic;
+    document.getElementById("cfgLocalCam").value = settings.localCamUrl;
+    document.getElementById("cfgGemini").value = settings.geminiKey;
+
+    let alertsEnabled = localStorage.getItem("sw_alerts_enabled") === "true";
+    let alarmSilenced = false;
+    let camMode = "cloud";
+    let latestTelemetry = null;
+    let latestEvents = [];
+    let audioCtx = null;
+
+    const alertsToggleBtn = document.getElementById("alertsToggleBtn");
+    const silenceBtn = document.getElementById("silenceBtn");
+    const cctvImg = document.getElementById("cctvImg");
+    const camEmpty = document.getElementById("camEmpty");
+    const camTag = document.getElementById("camTag");
+
+    function refreshAlertButtons() {
+      alertsToggleBtn.textContent = alertsEnabled ? "Alerts active" : "Turn on alerts";
+      alertsToggleBtn.style.opacity = alertsEnabled ? "0.85" : "1";
+    }
+    refreshAlertButtons();
+
+    function triggerSiren() {
+      if (!alertsEnabled || alarmSilenced) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(760, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(1040, audioCtx.currentTime + 0.35);
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.46);
+      } catch (e) {}
+
+      if ("speechSynthesis" in window && !window.speechSynthesis.speaking) {
+        const msg = new SpeechSynthesisUtterance("Warning. Water leak detected.");
+        window.speechSynthesis.speak(msg);
+      }
+      if (navigator.vibrate) navigator.vibrate([250, 150, 250]);
+    }
+
+    function renderTelemetry(data) {
+      latestTelemetry = data;
+      const heroCard = document.getElementById("heroCard");
+      const heroTitle = document.getElementById("heroTitle");
+      const heroSub = document.getElementById("heroSub");
+      const connStatus = document.getElementById("connStatus");
+
+      if (!settings.firebaseUrl) {
+        heroCard.className = "hero-card";
+        heroTitle.textContent = "Setup required";
+        heroSub.textContent = "Open 'Firebase & Gemini API Settings' below and paste your Firebase Database URL.";
+        connStatus.textContent = "Not configured";
+        connStatus.classList.remove("online");
+        return;
+      }
+
+      if (!data) {
+        connStatus.textContent = "Waiting for Pi...";
+        connStatus.classList.remove("online");
+        return;
+      }
+
+      const age = data.ts ? Math.max(0, Math.round(Date.now() / 1000 - data.ts)) : 0;
+      connStatus.textContent = age < 15 ? "Connected" : `Last update ${age}s ago`;
+      connStatus.classList.toggle("online", age < 15);
+
+      document.getElementById("tempVal").textContent =
+        data.temp != null ? `${Number(data.temp).toFixed(1)} °C` : "—";
+      document.getElementById("humVal").textContent =
+        data.hum != null ? `${Math.round(data.hum)}%` : "—";
+
+      const waterEl = document.getElementById("waterVal");
+      waterEl.textContent = data.water ? "Wet (Leak)" : "Dry";
+      waterEl.style.color = data.water ? "#f87171" : "#f1f5f9";
+
+      const vibEl = document.getElementById("vibVal");
+      vibEl.textContent = data.vibration ? "Detected" : "None";
+      vibEl.style.color = data.vibration ? "#fbbf24" : "#f1f5f9";
+
+      const risk = Number(data.risk ?? 0);
+      document.getElementById("riskVal").textContent = `${risk}%`;
+      document.getElementById("riskSub").textContent =
+        risk >= 80 ? "High leak vibration pattern" : risk >= 50 ? "Moderate pipe vibration" : "Normal pipe baseline";
+
+      heroCard.className = "hero-card";
+      if (data.state === "red" || data.water) {
+        heroCard.classList.add("red");
+        heroTitle.textContent = "WATER LEAK DETECTED!";
+        heroSub.textContent = data.water
+          ? "Direct water contact detected on pipe sensor."
+          : `Sustained abnormal pipe vibration detected (${risk}% AI risk).`;
+        silenceBtn.style.display = "inline-block";
+        triggerSiren();
+      } else if (data.state === "yellow") {
+        heroCard.classList.add("yellow");
+        heroTitle.textContent = "Early alert";
+        heroSub.textContent = `Check pipe & ambient conditions (Risk: ${risk}%, Temp: ${data.temp ?? "—"}°C, Hum: ${data.hum ?? "—"}%).`;
+        silenceBtn.style.display = "none";
+      } else {
+        alarmSilenced = false;
+        silenceBtn.style.display = "none";
+        heroCard.classList.add("green");
+        heroTitle.textContent = "No leak detected";
+        heroSub.textContent = "All sensors normal. Live CCTV stream active.";
+      }
+    }
+
+    function setCameraMode(mode) {
+      camMode = mode;
+      document.getElementById("btnCloudCam").classList.toggle("active", mode === "cloud");
+      document.getElementById("btnLocalCam").classList.toggle("active", mode === "local");
+
+      if (mode === "local") {
+        camTag.textContent = "● LOCAL 25 FPS";
+        cctvImg.src = settings.localCamUrl;
+        cctvImg.style.display = "block";
+        camEmpty.style.display = "none";
+        cctvImg.onerror = () => {
+          if (camMode === "local") {
+            cctvImg.style.display = "none";
+            camEmpty.style.display = "block";
+            camEmpty.textContent = "Local 25 FPS stream unreachable on current network. Switching to Cloud Stream...";
+            setTimeout(() => setCameraMode("cloud"), 2200);
+          }
+        };
+      } else {
+        cctvImg.onerror = null;
+        camTag.textContent = "● CLOUD STREAM";
+      }
+    }
+
+    async function pollFirebase() {
+      if (!settings.firebaseUrl) {
+        renderTelemetry(null);
+        return;
+      }
+      const base = settings.firebaseUrl.replace(/\/+$/, "");
+      try {
+        const [stRes, camRes, alRes] = await Promise.all([
+          fetch(`${base}/devices/${settings.topic}/status.json`),
+          camMode === "cloud" ? fetch(`${base}/devices/${settings.topic}/cam.json`) : Promise.resolve(null),
+          fetch(`${base}/devices/${settings.topic}/alerts.json?orderBy="$key"&limitToLast=8`)
+        ]);
+
+        if (stRes && stRes.ok) {
+          renderTelemetry(await stRes.json());
+        }
+
+        if (camRes && camRes.ok && camMode === "cloud") {
+          const camData = await camRes.json();
+          if (camData && camData.img) {
+            cctvImg.src = `data:image/jpeg;base64,${camData.img}`;
+            cctvImg.style.display = "block";
+            camEmpty.style.display = "none";
+            const tsLabel = camData.ts ? new Date(camData.ts * 1000).toLocaleTimeString() : "LIVE";
+            camTag.textContent = `● CLOUD (${tsLabel})`;
+          }
+        }
+
+        if (alRes && alRes.ok) {
+          const rawAlerts = await alRes.json();
+          const listEl = document.getElementById("eventList");
+          if (rawAlerts) {
+            latestEvents = Object.values(rawAlerts).reverse();
+            listEl.innerHTML = latestEvents.map(ev => {
+              const t = ev.ts ? new Date(ev.ts * 1000).toLocaleString() : "";
+              return `<li class="event-item"><span>${ev.message || "Leak alert"}</span><span class="event-time">${t}</span></li>`;
+            }).join("");
+          } else {
+            latestEvents = [];
+            listEl.innerHTML = `<li class="event-empty">No events yet</li>`;
+          }
+        }
+      } catch (err) {
+        document.getElementById("connStatus").textContent = "Offline";
+        document.getElementById("connStatus").classList.remove("online");
+      }
+    }
+
+    async function callGemini(promptText) {
+      const telemetryContext = latestTelemetry
+        ? `Live Sensor Telemetry — State: ${latestTelemetry.state}, Water Sensor: ${latestTelemetry.water ? "WET" : "DRY"}, SW-420 Vibration: ${latestTelemetry.vibration ? "ACTIVE" : "NONE"}, Vibration AI Risk: ${latestTelemetry.risk}%, Temp: ${latestTelemetry.temp ?? "N/A"}°C, Humidity: ${latestTelemetry.hum ?? "N/A"}%.`
+        : "Live Sensor Telemetry: No active reading yet.";
+
+      if (!settings.geminiKey) {
+        return `[Offline Assistant — Paste your Gemini API Key in Settings below for custom AI answers]\n\n${telemetryContext}\n\nRecommended Actions:\n1. Shut off the nearest isolation valve if water contact or high pipe vibration persists.\n2. Keep electrical power supplies and the Raspberry Pi enclosure dry.\n3. Inspect pipe joints and check the live CCTV feed above for visible dripping.`;
+      }
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{
+              text: `You are an embedded IoT & plumbing safety assistant for a Raspberry Pi Smart Water Leakage Monitoring System.\n${telemetryContext}\n\nUser request: ${promptText}\n\nProvide a clear, practical, concise response.`
+            }]
+          }]
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error(`Gemini API error (${res.status})`);
+      }
+      const json = await res.json();
+      return json?.candidates?.[0]?.content?.parts?.[0]?.text || "No response returned.";
+    }
+
+    async function askAssistant(question) {
+      const q = question.trim();
+      if (!q) return;
+      const out = document.getElementById("aiOutput");
+      out.style.display = "block";
+      out.textContent = "Analyzing sensor telemetry and generating answer...";
+      try {
+        out.textContent = await callGemini(q);
+      } catch (err) {
+        out.textContent = `Error: ${err.message}. Check your Gemini API key in Settings.`;
+      }
+    }
+
+    document.querySelectorAll(".chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const q = btn.getAttribute("data-q");
+        document.getElementById("aiInput").value = q;
+        askAssistant(q);
+      });
+    });
+
+    document.getElementById("askAiBtn").addEventListener("click", () => {
+      askAssistant(document.getElementById("aiInput").value);
+    });
+
+    document.getElementById("aiInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") askAssistant(e.target.value);
+    });
+
+    document.getElementById("clearAiBtn").addEventListener("click", () => {
+      document.getElementById("aiInput").value = "";
+      const out = document.getElementById("aiOutput");
+      out.textContent = "";
+      out.style.display = "none";
+    });
+
+    document.getElementById("genReportBtn").addEventListener("click", async () => {
+      const reportBox = document.getElementById("reportBox");
+      reportBox.style.display = "block";
+      reportBox.textContent = "Generating incident & system diagnostic report...";
+
+      const eventsSummary = latestEvents.length
+        ? latestEvents.map(e => `- ${e.message} (${e.ts ? new Date(e.ts * 1000).toLocaleString() : ""})`).join("\n")
+        : "- No recent leak alerts recorded.";
+
+      const prompt = `Generate a concise Smart Water Leakage System Status & Incident Report with sections: 1) Current System Status, 2) Recent Leak Events Summary, 3) Recommended Maintenance Actions.\n\nRecent Events:\n${eventsSummary}`;
+
+      try {
+        const reportText = await callGemini(prompt);
+        reportBox.innerHTML = "";
+        const textDiv = document.createElement("div");
+        textDiv.textContent = reportText;
+        const actionsDiv = document.createElement("div");
+        actionsDiv.className = "report-actions";
+        const copyBtn = document.createElement("button");
+        copyBtn.className = "btn-outline";
+        copyBtn.type = "button";
+        copyBtn.textContent = "Copy Report";
+        copyBtn.onclick = () => {
+          navigator.clipboard.writeText(reportText);
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => (copyBtn.textContent = "Copy Report"), 1500);
+        };
+        actionsDiv.appendChild(copyBtn);
+        reportBox.appendChild(textDiv);
+        reportBox.appendChild(actionsDiv);
+      } catch (err) {
+        reportBox.textContent = `Report error: ${err.message}`;
+      }
+    });
+
+    alertsToggleBtn.addEventListener("click", () => {
+      alertsEnabled = !alertsEnabled;
+      localStorage.setItem("sw_alerts_enabled", String(alertsEnabled));
+      refreshAlertButtons();
+      if (alertsEnabled) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        if ("Notification" in window && Notification.permission === "default") {
+          Notification.requestPermission();
+        }
+      }
+    });
+
+    silenceBtn.addEventListener("click", () => {
+      alarmSilenced = true;
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    });
+
+    document.getElementById("btnCloudCam").addEventListener("click", () => setCameraMode("cloud"));
+    document.getElementById("btnLocalCam").addEventListener("click", () => setCameraMode("local"));
+    document.getElementById("btnSnapCam").addEventListener("click", () => {
+      if (!cctvImg.src) return;
+      const a = document.createElement("a");
+      a.href = cctvImg.src;
+      a.download = `cctv_${Date.now()}.jpg`;
+      a.click();
+    });
+
+    document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+      settings.firebaseUrl = document.getElementById("cfgFirebase").value.trim();
+      settings.topic = document.getElementById("cfgTopic").value.trim() || DEFAULT_TOPIC;
+      settings.localCamUrl = document.getElementById("cfgLocalCam").value.trim() || DEFAULT_LOCAL_CAM;
+      settings.geminiKey = document.getElementById("cfgGemini").value.trim();
+
+      localStorage.setItem("sw_firebase_url", settings.firebaseUrl);
+      localStorage.setItem("sw_topic", settings.topic);
+      localStorage.setItem("sw_local_cam", settings.localCamUrl);
+      localStorage.setItem("sw_gemini_key", settings.geminiKey);
+
+      document.getElementById("settingsDetails").open = false;
+      pollFirebase();
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+
+    pollFirebase();
+    setInterval(pollFirebase, 650);
+  </script>
+</body>
+</html>
