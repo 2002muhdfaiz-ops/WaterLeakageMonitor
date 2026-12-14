@@ -3,476 +3,417 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f172a" />
-  <title>Smart Water Leakage & CCTV Monitor</title>
+  <meta name="theme-color" content="#0b1619" />
+  <title>Smart water leakage monitoring system</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <style>
     :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
+      --bg: #0b1619;
+      --card: #122125;
+      --card-inner: #16282d;
+      --border: #22363c;
+      --hero-bg: #1f3539;
+      --hero-green: #163b2d;
+      --hero-yellow: #423315;
+      --hero-red: #4c191b;
+      --text: #f1f5f9;
       --muted: #94a3b8;
-      --green: #16a34a;
-      --yellow: #d97706;
-      --red: #dc2626;
-      --accent: #0ea5e9;
+      --cyan: #6ec6e8;
+      --cyan-text: #07181d;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 16px;
-      max-width: 900px;
+      padding: 18px 16px 36px;
+      max-width: 680px;
       margin: 0 auto;
+      line-height: 1.45;
     }
-    header {
+
+    .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 14px;
     }
-    header h1 { font-size: 1.15rem; font-weight: 700; }
-    .conn-pill {
+
+    .app-title {
+      font-size: 0.92rem;
+      color: #cbd5e1;
+      font-weight: 500;
+    }
+
+    .conn-status {
       font-size: 0.78rem;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: #1e293b;
-      border: 1px solid var(--border);
       color: var(--muted);
     }
-    .conn-pill.online { color: #4ade80; border-color: #166534; }
 
-    /* Status Banner */
-    .banner {
-      padding: 16px;
-      border-radius: 12px;
-      margin-bottom: 16px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      background: var(--green);
+    .conn-status.online {
+      color: #4ade80;
+    }
+
+    /* Hero Banner */
+    .hero-card {
+      background: var(--hero-bg);
+      border-radius: 16px;
+      padding: 24px 22px;
+      margin-bottom: 14px;
       transition: background 0.25s ease;
     }
-    .banner.yellow { background: var(--yellow); }
-    .banner.red {
-      background: var(--red);
-      animation: pulse 1.1s infinite alternate;
+
+    .hero-card.green {
+      background: var(--hero-green);
+      border: 1px solid #22543d;
     }
-    @keyframes pulse {
+
+    .hero-card.yellow {
+      background: var(--hero-yellow);
+      border: 1px solid #744210;
+    }
+
+    .hero-card.red {
+      background: var(--hero-red);
+      border: 1px solid #9b2c2c;
+      animation: pulseAlert 1.2s infinite alternate;
+    }
+
+    @keyframes pulseAlert {
       from { opacity: 1; }
-      to { opacity: 0.78; }
+      to { opacity: 0.82; }
     }
-    .banner-title { font-size: 1.05rem; font-weight: 700; }
-    .banner-sub { font-size: 0.85rem; opacity: 0.92; margin-top: 2px; }
-    .banner-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
-    button {
-      border: none;
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      cursor: pointer;
-      background: rgba(15, 23, 42, 0.35);
-      color: #fff;
+    .hero-title {
+      font-size: 2.15rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      margin-bottom: 8px;
+      color: #ffffff;
     }
-    button:hover { background: rgba(15, 23, 42, 0.55); }
-    button.primary { background: var(--accent); color: #0f172a; }
 
-    /* CCTV Card */
-    .card {
+    .hero-sub {
+      font-size: 0.95rem;
+      color: #dbeafe;
+      opacity: 0.9;
+    }
+
+    /* 2x2 Sensor Grid + Full-Width Risk Card */
+    .sensor-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .sensor-card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 16px;
+      border-radius: 14px;
+      padding: 16px 18px;
     }
-    .card-header {
+
+    .sensor-card.full {
+      grid-column: 1 / -1;
+    }
+
+    .sensor-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .sensor-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .sensor-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Alert Toggle Button */
+    .alert-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin: 14px 0 18px;
+    }
+
+    .btn-cyan {
+      background: var(--cyan);
+      color: var(--cyan-text);
+      border: none;
+      border-radius: 10px;
+      padding: 11px 18px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .btn-cyan:hover {
+      opacity: 0.9;
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 13px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .btn-outline:hover {
+      background: var(--card-inner);
+    }
+
+    .btn-outline.active {
+      background: var(--cyan);
+      color: var(--cyan-text);
+      border-color: var(--cyan);
+      font-weight: 700;
+    }
+
+    /* Section Card (CCTV & AI Assistant) */
+    .panel-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+
+    .panel-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
     }
-    .card-title { font-size: 0.95rem; font-weight: 600; }
-    .cam-controls { display: flex; gap: 6px; align-items: center; }
-    .cam-wrapper {
+
+    .panel-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    /* Live CCTV Frame */
+    .cam-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .cam-box {
       position: relative;
       width: 100%;
       aspect-ratio: 4 / 3;
-      background: #020617;
-      border-radius: 8px;
+      background: #071013;
+      border: 1px solid var(--border);
+      border-radius: 10px;
       overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      border: 1px solid var(--border);
     }
-    .cam-wrapper img {
+
+    .cam-box img {
       width: 100%;
       height: 100%;
       object-fit: contain;
-      display: block;
+      display: none;
     }
-    .cam-badge {
+
+    .cam-tag {
       position: absolute;
       top: 10px;
       left: 10px;
-      background: rgba(15, 23, 42, 0.78);
-      padding: 4px 9px;
-      border-radius: 6px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      color: #4ade80;
-    }
-    .cam-placeholder { color: var(--muted); font-size: 0.88rem; }
-
-    /* Sensor Grid */
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .stat-card {
-      background: var(--card);
+      background: rgba(11, 22, 25, 0.82);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
+      color: #4ade80;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
     }
-    .stat-label { font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
-    .stat-value { font-size: 1.4rem; font-weight: 700; }
-    .stat-sub { font-size: 0.76rem; color: var(--muted); margin-top: 4px; }
 
-    /* Events & Settings */
-    .event-list { list-style: none; max-height: 210px; overflow-y: auto; }
-    .event-list li {
-      padding: 9px 0;
+    .cam-empty {
+      color: var(--muted);
+      font-size: 0.86rem;
+      text-align: center;
+      padding: 16px;
+    }
+
+    /* AI Leak & Problem Assistant */
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .chip {
+      background: var(--card-inner);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .chip:hover {
+      border-color: var(--cyan);
+      color: #ffffff;
+    }
+
+    .ask-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .ask-input {
+      flex: 1;
+      background: #0d1a1e;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--text);
+      font-size: 0.88rem;
+      outline: none;
+    }
+
+    .ask-input:focus {
+      border-color: var(--cyan);
+    }
+
+    .ai-output {
+      margin-top: 12px;
+      padding: 12px 14px;
+      background: #0d1a1e;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.86rem;
+      color: #e2e8f0;
+      white-space: pre-wrap;
+      display: none;
+    }
+
+    /* Recent Events */
+    .events-section {
+      margin-bottom: 18px;
+    }
+
+    .events-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
-      font-size: 0.85rem;
+      margin-bottom: 10px;
+    }
+
+    .event-list {
+      list-style: none;
+    }
+
+    .event-item {
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(34, 54, 60, 0.55);
       display: flex;
       justify-content: space-between;
       gap: 10px;
+      font-size: 0.86rem;
     }
-    .event-list li:last-child { border-bottom: none; }
-    .event-time { color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
 
-    details summary {
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 0.9rem;
-      user-select: none;
+    .event-item:last-child {
+      border-bottom: none;
     }
-    .settings-grid {
-      display: grid;
-      gap: 10px;
+
+    .event-empty {
+      color: var(--muted);
+      font-size: 0.88rem;
+      padding: 4px 0;
+    }
+
+    .event-time {
+      color: var(--muted);
+      font-size: 0.78rem;
+      white-space: nowrap;
+    }
+
+    .report-box {
       margin-top: 12px;
-    }
-    .settings-grid label { font-size: 0.8rem; color: var(--muted); display: block; margin-bottom: 4px; }
-    .settings-grid input {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 8px;
+      padding: 14px;
+      background: var(--card);
       border: 1px solid var(--border);
-      background: #0f172a;
-      color: var(--text);
+      border-radius: 12px;
       font-size: 0.85rem;
-    }
-  </style>
-</head>
-<body>
-  <header>
-    <h1>Smart Water Leakage Monitor</h1>
-    <span id="connPill" class="conn-pill">Connecting...</span>
-  </header>
-
-  <div id="statusBanner" class="banner">
-    <div>
-      <div id="bannerTitle" class="banner-title">System Normal — No Leak Detected</div>
-      <div id="bannerSub" class="banner-sub">Waiting for live sensor telemetry...</div>
-    </div>
-    <div class="banner-actions">
-      <button id="testAlarmBtn" type="button">Test Alarm</button>
-      <button id="silenceBtn" type="button">Silence</button>
-    </div>
-  </div>
-
-  <!-- Live CCTV Card -->
-  <section class="card">
-    <div class="card-header">
-      <span class="card-title">Live CCTV Feed (640×480)</span>
-      <div class="cam-controls">
-        <button id="modeCloudBtn" class="primary" type="button">Cloud Feed</button>
-        <button id="modeLocalBtn" type="button">Local 25 FPS</button>
-        <button id="snapBtn" type="button">Save Photo</button>
-      </div>
-    </div>
-    <div class="cam-wrapper">
-      <span id="camBadge" class="cam-badge">&#9679; CLOUD LIVE</span>
-      <img id="cctvImg" alt="Live CCTV Stream" style="display:none;" />
-      <div id="camPlaceholder" class="cam-placeholder">Waiting for camera stream...</div>
-    </div>
-  </section>
-
-  <!-- Sensor Cards -->
-  <section class="grid">
-    <div class="stat-card">
-      <div class="stat-label">Water Sensor</div>
-      <div id="waterVal" class="stat-value">DRY</div>
-      <div id="waterSub" class="stat-sub">Pipe joint contact</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Pipe Vibration AI</div>
-      <div id="vibVal" class="stat-value">0%</div>
-      <div id="vibSub" class="stat-sub">SW-420: Normal</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Temperature</div>
-      <div id="tempVal" class="stat-value">--.- °C</div>
-      <div class="stat-sub">DHT11 Ambient</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Humidity</div>
-      <div id="humVal" class="stat-value">-- %</div>
-      <div class="stat-sub">Safe range: 40–70%</div>
-    </div>
-  </section>
-
-  <!-- Recent Alerts -->
-  <section class="card">
-    <div class="card-header">
-      <span class="card-title">Recent Leak Events</span>
-    </div>
-    <ul id="eventList" class="event-list">
-      <li><span>No recent leak events recorded.</span></li>
-    </ul>
-  </section>
-
-  <!-- Settings -->
-  <section class="card">
-    <details>
-      <summary>Device &amp; Network Settings</summary>
-      <div class="settings-grid">
-        <div>
-          <label for="cfgFirebase">Firebase Realtime Database URL</label>
-          <input id="cfgFirebase" type="text" />
-        </div>
-        <div>
-          <label for="cfgTopic">Device ID (Topic)</label>
-          <input id="cfgTopic" type="text" />
-        </div>
-        <div>
-          <label for="cfgLocalCam">Local Raspberry Pi CCTV URL (25 FPS)</label>
-          <input id="cfgLocalCam" type="text" />
-        </div>
-        <div>
-          <button id="saveCfgBtn" class="primary" type="button">Save Settings</button>
-        </div>
-      </div>
-    </details>
-  </section>
-
-  <script>
-    const DEFAULTS = {
-      firebaseUrl: "https://smartwaterleakage-66ee8-default-rtdb.asia-southeast1.firebasedatabase.app",
-      topic: "140165",
-      localCamUrl: "http://172.20.10.6:8080/stream.mjpg"
-    };
-
-    let config = {
-      firebaseUrl: localStorage.getItem("sw_firebase") || DEFAULTS.firebaseUrl,
-      topic: localStorage.getItem("sw_topic") || DEFAULTS.topic,
-      localCamUrl: localStorage.getItem("sw_local_cam") || DEFAULTS.localCamUrl
-    };
-
-    document.getElementById("cfgFirebase").value = config.firebaseUrl;
-    document.getElementById("cfgTopic").value = config.topic;
-    document.getElementById("cfgLocalCam").value = config.localCamUrl;
-
-    let streamMode = "cloud"; // "cloud" or "local"
-    let alarmMuted = false;
-    let lastAlertTs = 0;
-    let audioCtx = null;
-
-    const cctvImg = document.getElementById("cctvImg");
-    const camPlaceholder = document.getElementById("camPlaceholder");
-    const camBadge = document.getElementById("camBadge");
-
-    function playSiren() {
-      if (alarmMuted) return;
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(780, audioCtx.currentTime);
-        osc.frequency.linearRampToValueAtTime(1080, audioCtx.currentTime + 0.35);
-        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.46);
-      } catch (e) {}
+      white-space: pre-wrap;
+      display: none;
     }
 
-    function speakWarning(text) {
-      if (alarmMuted || !("speechSynthesis" in window)) return;
-      if (window.speechSynthesis.speaking) return;
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.05;
-      window.speechSynthesis.speak(utter);
+    .report-actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 10px;
+      gap: 8px;
     }
 
-    function updateStatusUI(data) {
-      if (!data) return;
-      const connPill = document.getElementById("connPill");
-      const ageSec = data.ts ? Math.max(0, Math.round(Date.now() / 1000 - data.ts)) : 0;
-      connPill.textContent = ageSec < 15 ? "Pi Online" : `Last seen ${ageSec}s ago`;
-      connPill.classList.toggle("online", ageSec < 15);
-
-      document.getElementById("waterVal").textContent = data.water ? "WET (LEAK)" : "DRY";
-      document.getElementById("waterVal").style.color = data.water ? "#f87171" : "#4ade80";
-
-      const risk = Number(data.risk || 0);
-      document.getElementById("vibVal").textContent = `${risk}%`;
-      document.getElementById("vibSub").textContent = data.vibration ? "SW-420: Vibration active" : "SW-420: Normal";
-
-      document.getElementById("tempVal").textContent = data.temp != null ? `${Number(data.temp).toFixed(1)} °C` : "--.- °C";
-      document.getElementById("humVal").textContent = data.hum != null ? `${Math.round(data.hum)} %` : "-- %";
-
-      const banner = document.getElementById("statusBanner");
-      const title = document.getElementById("bannerTitle");
-      const sub = document.getElementById("bannerSub");
-      banner.className = "banner";
-
-      if (data.state === "red" || data.water) {
-        banner.classList.add("red");
-        title.textContent = data.water ? "WATER LEAK DETECTED!" : "HIGH PIPE VIBRATION LEAK WARNING!";
-        sub.textContent = "Immediate inspection recommended. Check live CCTV feed below.";
-        playSiren();
-        speakWarning("Warning. Water leak detected.");
-        if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
-      } else if (data.state === "yellow") {
-        banner.classList.add("yellow");
-        title.textContent = "EARLY WARNING — ABNORMAL READING";
-        sub.textContent = `Vibration Risk: ${risk}% | Temp: ${data.temp ?? "--"}°C | Humidity: ${data.hum ?? "--"}%`;
-      } else {
-        alarmMuted = false;
-        title.textContent = "System Normal — No Leak Detected";
-        sub.textContent = "All sensors & live CCTV operating normally.";
-      }
+    /* Settings Accordion */
+    details.settings-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
     }
 
-    function updateCloudFrame(camData) {
-      if (streamMode !== "cloud" || !camData || !camData.img) return;
-      cctvImg.src = `data:image/jpeg;base64,${camData.img}`;
-      cctvImg.style.display = "block";
-      camPlaceholder.style.display = "none";
-      const timeStr = camData.ts ? new Date(camData.ts * 1000).toLocaleTimeString() : "LIVE";
-      camBadge.textContent = `● CLOUD STREAM (${timeStr})`;
-      camBadge.style.color = "#4ade80";
+    details.settings-card summary {
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.94rem;
     }
 
-    function setStreamMode(mode) {
-      streamMode = mode;
-      document.getElementById("modeCloudBtn").classList.toggle("primary", mode === "cloud");
-      document.getElementById("modeLocalBtn").classList.toggle("primary", mode === "local");
-
-      if (mode === "local") {
-        camBadge.textContent = "● LOCAL 25 FPS";
-        camBadge.style.color = "#38bdf8";
-        cctvImg.src = config.localCamUrl;
-        cctvImg.style.display = "block";
-        camPlaceholder.style.display = "none";
-        cctvImg.onerror = () => {
-          if (streamMode === "local") {
-            camPlaceholder.textContent = "Local stream unavailable (check Wi-Fi or allow insecure content). Switching back to Cloud...";
-            camPlaceholder.style.display = "block";
-            cctvImg.style.display = "none";
-            setTimeout(() => setStreamMode("cloud"), 2500);
-          }
-        };
-      } else {
-        cctvImg.onerror = null;
-        camBadge.textContent = "● CLOUD STREAM";
-        camBadge.style.color = "#4ade80";
-      }
+    details.settings-card summary::-webkit-details-marker {
+      display: none;
     }
 
-    async function pollFirebase() {
-      const base = config.firebaseUrl.replace(/\/+$/, "");
-      try {
-        const [stRes, camRes, alRes] = await Promise.all([
-          fetch(`${base}/devices/${config.topic}/status.json`),
-          streamMode === "cloud" ? fetch(`${base}/devices/${config.topic}/cam.json`) : Promise.resolve(null),
-          fetch(`${base}/devices/${config.topic}/alerts.json?orderBy="$key"&limitToLast=8`)
-        ]);
-
-        if (stRes && stRes.ok) updateStatusUI(await stRes.json());
-        if (camRes && camRes.ok) updateCloudFrame(await camRes.json());
-
-        if (alRes && alRes.ok) {
-          const alerts = await alRes.json();
-          const list = document.getElementById("eventList");
-          if (alerts) {
-            const items = Object.values(alerts).reverse();
-            list.innerHTML = items.map(a => {
-              const t = a.ts ? new Date(a.ts * 1000).toLocaleString() : "";
-              return `<li><span>${a.message || "Alert"}</span><span class="event-time">${t}</span></li>`;
-            }).join("");
-          }
-        }
-      } catch (err) {
-        document.getElementById("connPill").textContent = "Offline";
-        document.getElementById("connPill").classList.remove("online");
-      }
+    .cfg-link {
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--muted);
     }
 
-    document.getElementById("modeCloudBtn").addEventListener("click", () => setStreamMode("cloud"));
-    document.getElementById("modeLocalBtn").addEventListener("click", () => setStreamMode("local"));
-
-    document.getElementById("snapBtn").addEventListener("click", () => {
-      if (!cctvImg.src) return;
-      const a = document.createElement("a");
-      a.href = cctvImg.src;
-      a.download = `cctv_snapshot_${Date.now()}.jpg`;
-      a.click();
-    });
-
-    document.getElementById("testAlarmBtn").addEventListener("click", () => {
-      alarmMuted = false;
-      playSiren();
-      speakWarning("Test alarm. Smart water leakage monitor active.");
-    });
-
-    document.getElementById("silenceBtn").addEventListener("click", () => {
-      alarmMuted = true;
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    });
-
-    document.getElementById("saveCfgBtn").addEventListener("click", () => {
-      config.firebaseUrl = document.getElementById("cfgFirebase").value.trim() || DEFAULTS.firebaseUrl;
-      config.topic = document.getElementById("cfgTopic").value.trim() || DEFAULTS.topic;
-      config.localCamUrl = document.getElementById("cfgLocalCam").value.trim() || DEFAULTS.localCamUrl;
-      localStorage.setItem("sw_firebase", config.firebaseUrl);
-      localStorage.setItem("sw_topic", config.topic);
-      localStorage.setItem("sw_local_cam", config.localCamUrl);
-      pollFirebase();
-      alert("Settings saved!");
-    });
-
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+    .settings-body {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 12px;
     }
 
-    pollFirebase();
-    setInterval(pollFirebase, 700);
-  </script>
-</body>
-</html>
+    .field label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 5px;
