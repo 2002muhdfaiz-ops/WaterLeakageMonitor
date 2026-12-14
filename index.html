@@ -171,8 +171,9 @@ const DEFAULT_LOCAL_CAM = "http://172.20.10.6:8080/stream.mjpg";
 
 const BASE_GEMINI_MODELS = [
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
   "gemini-flash-latest",
-  "gemini-2.5-flash-lite"
+  "gemini-2.0-flash"
 ];
 const OFFLINE_AFTER = 12 * 60;
 
@@ -454,10 +455,11 @@ async function getCandidateModels(key) {
       const data = await res.json();
       const valid = (data.models || [])
         .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
-        .map(m => m.name.replace(/^models\//, ""));
+        .map(m => m.name.replace(/^models\//, ""))
+        .filter(n => n.startsWith("gemini-") && !/antigravity|deep-research|tts|image|robotics|computer-use|customtools/i.test(n));
       const flash = valid.filter(n => n.includes("flash"));
       for (const m of [...flash, ...valid]) {
-        if (!models.includes(m)) models.unshift(m);
+        if (!models.includes(m)) models.push(m);
       }
     }
   } catch (e) {}
@@ -470,21 +472,27 @@ async function callGemini(contentsPayload, systemText = "") {
     throw new Error("Please open 'Firebase & Gemini API Settings' below and save your Gemini API Key first.");
   }
 
+  const preparedContents = contentsPayload.map((turn, idx) => {
+    if (idx === 0 && systemText && turn.role === "user" && turn.parts?.[0]?.text) {
+      return {
+        role: "user",
+        parts: [{ text: `${systemText}\n\nUser Question:\n${turn.parts[0].text}` }]
+      };
+    }
+    return turn;
+  });
+
   const models = await getCandidateModels(key);
-  let lastError = "All Gemini models are currently busy. Please try again in a few seconds.";
+  let lastError = "No compatible Gemini model responded. Please try again.";
 
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-    const body = { contents: contentsPayload };
-    if (systemText) {
-      body.system_instruction = { parts: [{ text: systemText }] };
-    }
 
     try {
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ contents: preparedContents })
       });
       const data = await res.json();
       if (res.ok) {
@@ -492,13 +500,13 @@ async function callGemini(contentsPayload, systemText = "") {
         if (text) return text.replace(/\*\*/g, "");
       } else {
         lastError = data.error?.message || `HTTP ${res.status}`;
-        if ([404, 429, 500, 503].includes(res.status) || /high demand|overloaded|quota/i.test(lastError)) {
-          continue;
+        if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid/i.test(lastError)) {
+          throw new Error("Invalid or revoked Gemini API Key. Generate a new key in Google AI Studio and save it in Settings.");
         }
-        throw new Error(lastError);
+        continue;
       }
     } catch (err) {
-      if (err.message && !/fetch|network/i.test(err.message) && !/high demand|overloaded|quota|429|503|404/i.test(err.message)) {
+      if (/Invalid or revoked Gemini API Key/i.test(err.message)) {
         throw err;
       }
       lastError = err.message;
